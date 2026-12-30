@@ -9,7 +9,6 @@ const paths = {
   crate: '<path d="M2 10h20v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Zm2 0V6h16v4M6 6V3h12v3M10 14h4"/>',
   heart:
     '<path d="M20.5 5.8a5.6 5.6 0 0 0-8 0l-.5.6-.5-.6a5.6 5.6 0 0 0-8 8l8.5 7.7 8.5-7.7a5.6 5.6 0 0 0 0-8Z"/>',
-  share: '<path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M5 11H4v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8h-1"/>',
   prev: '<path fill="currentColor" d="M5 5v14M19 5 8 12l11 7Z" stroke-width="2.4"/>',
   next: '<path fill="currentColor" d="M19 5v14M5 5l11 7-11 7Z" stroke-width="2.4"/>',
   play: '<path fill="currentColor" d="M7.5 4.8a.8.8 0 0 1 1.2-.7l11.2 7.2a.82.82 0 0 1 0 1.4L8.7 20a.8.8 0 0 1-1.2-.7Z"/>',

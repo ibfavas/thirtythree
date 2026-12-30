@@ -1,4 +1,4 @@
-// Serve the Pages build and its header rules on loopback.
+// Serve the production player only on IPv4 loopback.
 package main
 
 import (
@@ -12,35 +12,23 @@ import (
 )
 
 const address = "127.0.0.1:3333"
+const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: https://*; connect-src 'self' https://*; media-src 'self' blob: https://*; " +
+	"frame-src 'none'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 func main() {
-	data, err := os.ReadFile("dist/_headers")
-	if err != nil {
+	dist := os.DirFS("dist")
+	if _, err := fs.Stat(dist, "index.html"); err != nil {
 		log.Fatal("run npm run build first: ", err)
 	}
-	rules := make(map[string]http.Header)
-	var headers http.Header
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "/") {
-			headers = make(http.Header)
-			rules[line] = headers
-		} else if name, value, ok := strings.Cut(line, ":"); ok {
-			headers.Set(name, strings.TrimSpace(value))
-		}
-	}
-	if rules["/*"].Get("Content-Security-Policy") == "" {
-		log.Fatal("missing security headers in dist/_headers")
-	}
-	files := http.FileServerFS(os.DirFS("dist"))
+	files := http.FileServerFS(dist)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for pattern, fields := range rules {
-			if match, _ := path.Match(pattern, r.URL.Path); pattern == "/*" || match {
-				for key, values := range fields {
-					w.Header()[key] = values
-				}
-			}
-		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", policy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		if r.Host != address {
 			http.Error(w, "Use http://"+address, http.StatusForbidden)
 			return
@@ -53,6 +41,12 @@ func main() {
 		if path.Ext(name) == "" && strings.Contains(r.Header.Get("Accept"), "text/html") &&
 			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			r.URL.Path = "/"
+		}
+		switch {
+		case r.URL.Path == "/sw.js", r.URL.Path == "/manifest.webmanifest":
+			h.Set("Cache-Control", "no-cache")
+		case strings.HasPrefix(r.URL.Path, "/assets/"):
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		files.ServeHTTP(w, r)
 	})

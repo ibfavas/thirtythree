@@ -1,4 +1,4 @@
-import { wax, type Track, type Vinyl } from '../types'
+import type { Track } from '../types'
 
 export interface Artist {
   id: string
@@ -59,17 +59,5 @@ export class AudiusProvider {
       tracks: tracks.filter((t) => t.is_streamable !== false && !t.is_stream_gated).map(song),
       artists: artists.filter((a) => valid(a.id) && typeof a.name === 'string').slice(0, 5),
     }
-  }
-  async shared(hash: string) {
-    const match = /^#track=([a-zA-Z0-9_-]{1,64})(?:&vinyl=([a-z]+))?$/.exec(hash)
-    if (!match) return
-    const [, id, color = 'black'] = match
-    if (!Object.hasOwn(wax, color)) return
-    const t = song(await request<Song>('tracks/' + id))
-    t.color = color as Vinyl
-    return t
-  }
-  link(track: Track) {
-    return location.origin + '/#track=' + encodeURIComponent(track.id) + '&vinyl=' + track.color
   }
 }

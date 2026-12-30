@@ -107,7 +107,6 @@ function readout() {
   el('title').textContent = current.title
   el('artist').textContent = current.artist
   buttonState(btn('like'), prefs.likes.includes(key(current)))
-  symbol(btn('share'), 'share', current.source === 'audius' ? 'Share record' : 'Share player')
   document.title = current.title + ' — ThirtyThree'
 }
 async function paint(selected = -1) {
@@ -120,10 +119,8 @@ async function paint(selected = -1) {
   audio.metadata(t, src)
   room?.show(cover, stamp(t, cover), t.color, selected)
 }
-function load(t: Track, slot = -1, play = false, shared = false) {
+function load(t: Track, slot = -1, play = false) {
   current = edited(t)
-  if (shared) current.color = t.color
-  else if (slot >= 0 && location.hash.includes('track=')) history.replaceState(null, '', '/')
   index = library.findIndex((x) => key(t) === key(x))
   audio.load(current)
   void paint(slot)
@@ -251,22 +248,6 @@ document.querySelectorAll('dialog').forEach((d) => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close()
   }
 })
-btn('share').onclick = async () => {
-  const url = current.source === 'audius' ? api.link(current) : location.origin + '/'
-  try {
-    if (navigator.share && current.source === 'audius') await navigator.share({ title: current.title, url })
-    else {
-      await navigator.clipboard.writeText(url)
-      notify(
-        current.source === 'audius'
-          ? 'Record link copied'
-          : 'Player link copied. Audius records include the track.',
-      )
-    }
-  } catch (e) {
-    if ((e as DOMException).name !== 'AbortError') window.prompt('Copy link', url)
-  }
-}
 for (const [color, hex] of Object.entries(wax)) {
   const label = document.createElement('label'),
     radio = document.createElement('input')
@@ -545,21 +526,9 @@ document.ondrop = (e) => {
   e.preventDefault()
   if (e.dataTransfer) void ingest(local.drop(e.dataTransfer))
 }
-async function openShared() {
-  const hash = location.hash
-  if (!hash) return
-  try {
-    const track = await api.shared(hash)
-    if (track && location.hash === hash) load(track, -1, false, true)
-  } catch {
-    notify('Could not load the shared Audius record.')
-  }
-}
 load(current)
 void fill()
 for (const folder of folders) void ingest(local.connect(folder), folder)
-window.onhashchange = openShared
-void openShared()
 try {
   room = await setupScene(el('room'), audio, actions, el('tip'))
   void fill()

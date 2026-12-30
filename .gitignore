@@ -6,7 +6,6 @@ dev-dist/
 .env*
 !.env.example
 .vite/
-.wrangler/
 *.tsbuildinfo
 *.log
 .DS_Store

@@ -248,8 +248,7 @@ dialog,
   color: var(--muted);
   margin-top: 4px;
 }
-#like svg,
-#share svg {
+#like svg {
   width: 20px;
 }
 #like[aria-pressed='true'] svg,
@@ -599,7 +598,7 @@ dialog #toast {
   #details {
     margin-right: 2px;
   }
-  .track button:not(#editing, #details) {
+  #like {
     min-width: 33px;
   }
   .transport {

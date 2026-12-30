@@ -15,7 +15,7 @@ if [[ "$REPO_ROOT" == *[$'\r\n"\\']* ]]; then
 fi
 
 cd -- "$REPO_ROOT"
-if [[ ! -f dist/index.html || ! -f dist/_headers ]]; then
+if [[ ! -f dist/index.html ]]; then
   if [[ ! -d node_modules ]]; then npm ci; fi
   npm run build
 fi
@@ -27,6 +27,7 @@ template=$(<"$SCRIPT_DIR/thirtythree.service")
 unit_root=${REPO_ROOT//%/%%}
 printf '%s\n' "${template//@REPO_ROOT@/"$unit_root"}" > "$UNIT_DIR/thirtythree.service"
 systemctl --user daemon-reload
-systemctl --user enable --now thirtythree.service
+systemctl --user enable thirtythree.service
+systemctl --user restart thirtythree.service
 
 printf 'ThirtyThree is available at http://127.0.0.1:3333\nCheck status with systemctl --user status thirtythree.service\n'

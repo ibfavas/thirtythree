@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   base: '/',
+  server: { host: '127.0.0.1' },
+  preview: { host: '127.0.0.1' },
   build: { chunkSizeWarningLimit: 850, assetsInlineLimit: 0 },
   plugins: [
     // The stock loader creates a blob worker at runtime. Ship the same worker as a

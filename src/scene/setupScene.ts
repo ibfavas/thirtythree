@@ -59,11 +59,10 @@ export async function setupScene(
   red.position.set(-0.185, 0.097, 0.102)
   scene.add(light, lamp, red)
   let post: EffectComposer | undefined
-  if (!mobile) {
-    post = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 }))
-    post.addPass(new RenderPass(scene, camera))
-    post.addPass(new UnrealBloomPass(new T.Vector2(1, 1), 0.15, 0.14, 2.8))
-    post.addPass(new OutputPass())
+  function disposePost() {
+    post?.passes.forEach((pass) => pass.dispose())
+    post?.dispose()
+    post = undefined
   }
   const root = await model
   const gltf = !!root.getObjectByName('badge_engraving')
@@ -100,7 +99,7 @@ export async function setupScene(
   scene.add(root)
   desk(root, scene)
   finishDeck(root)
-  const glow = mobile ? strobeGlow(get('Strobe_Lamp')) : undefined
+  const glow = strobeGlow(get('Strobe_Lamp'))
   scene.traverse((object) => {
     if (!(object instanceof T.Mesh || object instanceof T.Sprite)) return
     for (const texture of Object.values(object.material)) {
@@ -206,6 +205,15 @@ export async function setupScene(
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap))
     renderer.setSize(w, h, false)
+    if (mobile || w <= 820) {
+      if (post) disposePost()
+    } else if (!post) {
+      post = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 }))
+      post.addPass(new RenderPass(scene, camera))
+      post.addPass(new UnrealBloomPass(new T.Vector2(1, 1), 0.15, 0.14, 2.8))
+      post.addPass(new OutputPass())
+    }
+    glow.visible = !post && state.powered
     post?.setPixelRatio(renderer.getPixelRatio())
     post?.setSize(w, h)
     view(preset, false)
@@ -267,7 +275,7 @@ export async function setupScene(
       a.emissiveIntensity = rpm === 33 && state.powered ? 4 : 0
       b.emissiveIntensity = rpm === 45 && state.powered ? 4 : 0
       led.emissiveIntensity = state.powered ? 12 : 0
-      if (glow) glow.visible = state.powered
+      glow.visible = !post && state.powered
       red.intensity = state.powered ? 0.009 : 0
       dirty = true
     }
@@ -356,8 +364,7 @@ export async function setupScene(
     for (const resource of resources) resource.dispose()
     light.shadow.dispose()
     lighting.dispose()
-    post?.passes.forEach((pass) => pass.dispose())
-    post?.dispose()
+    disposePost()
     renderer.dispose()
   })
   visibility()

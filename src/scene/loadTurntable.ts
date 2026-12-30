@@ -9,7 +9,13 @@ export async function loadTurntable() {
   if (import.meta.env.PROD)
     Object.assign(decoder, { workerSourceURL: '/draco-worker.js', decoderPending: Promise.resolve() })
   try {
-    const file = await new GLTFLoader().setDRACOLoader(decoder).loadAsync('/models/thirtythree.glb')
+    const loader = new GLTFLoader().setDRACOLoader(decoder)
+    // Decode embedded textures as images. ImageBitmapLoader fetches blob URLs via connect-src.
+    loader.register((parser) => {
+      parser.textureLoader = new T.TextureLoader(parser.options.manager)
+      return { name: 'EmbeddedImages' }
+    })
+    const file = await loader.loadAsync('/models/thirtythree.glb')
     return file.scene
   } catch {
     return fallback()

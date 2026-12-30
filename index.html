@@ -140,7 +140,13 @@
                 autocomplete="off"
                 placeholder="32-character Client ID"
             /></label>
-            <button class="action">Connect Spotify (BYOK)</button>
+            <div class="spotify-actions">
+              <button class="action">Connect Spotify (BYOK)</button>
+              <label>
+                <input type="checkbox" id="spotify-remember" autocomplete="off" />
+                Keep me signed in on this device
+              </label>
+            </div>
           </form>
           <p id="spotify-status" role="status"></p>
           <div id="spotify-session" hidden>

@@ -1,8 +1,10 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Track, Vinyl, Controls } from '../types'
 
+export type SpotifyLogin = { clientId: string; refreshToken?: string }
+
 interface Shelf extends DBSchema {
-  spotify: { key: string; value: string }
+  spotify: { key: 'clientId' | 'refreshToken' | 'expiresAt'; value: string }
   folders: { key: string; value: FileSystemDirectoryHandle }
   records: { key: string; value: Track }
   settings: { key: string; value: Preferences }
@@ -38,13 +40,32 @@ export const shelf = {
     const preferences = (await store.get('settings', 'preferences')) ?? defaults
     return { preferences, online: await store.getAll('records'), folders: await store.getAll('folders') }
   },
-  async spotifyID() {
-    return (await db).get('spotify', 'clientId')
+  async spotify(): Promise<SpotifyLogin> {
+    const store = (await db).transaction('spotify').store
+    return { clientId: (await store.get('clientId')) ?? '', refreshToken: await store.get('refreshToken') }
   },
   async setSpotifyID(value: string) {
-    const store = await db
-    if (value) await store.put('spotify', value, 'clientId')
-    else await store.delete('spotify', 'clientId')
+    const tx = (await db).transaction('spotify', 'readwrite')
+    await tx.store.clear()
+    if (value) await tx.store.put(value, 'clientId')
+    await tx.done
+  },
+  async updateSpotifyRefresh(login: SpotifyLogin, token: string, expiresAt: number) {
+    // A late response must not undo a wipe or replace a token rotated by another tab.
+    const tx = (await db).transaction('spotify', 'readwrite')
+    if (
+      (await tx.store.get('clientId')) === login.clientId &&
+      (await tx.store.get('refreshToken')) === login.refreshToken
+    ) {
+      if (token) {
+        await tx.store.put(token, 'refreshToken')
+        await tx.store.put(String(expiresAt), 'expiresAt')
+      } else {
+        await tx.store.delete('refreshToken')
+        await tx.store.delete('expiresAt')
+      }
+    }
+    await tx.done
   },
   async folder(handle: FileSystemDirectoryHandle) {
     await (await db).put('folders', handle, handle.name)

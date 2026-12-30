@@ -5,7 +5,8 @@ import { shelf } from './store'
 export function spotifyDrawer(provider: SpotifyProvider, volume: number, show: () => void) {
   const panel = document.querySelector<HTMLElement>('#spotify-panel')!
   const form = panel.querySelector('form')!
-  const client = form.querySelector('input')!
+  const client = form.querySelector<HTMLInputElement>('#client-id')!
+  const remember = form.querySelector<HTMLInputElement>('#spotify-remember')!
   const submit = form.querySelector('button')!
   const status = panel.querySelector<HTMLElement>('#spotify-status')!
   const session = panel.querySelector<HTMLElement>('#spotify-session')!
@@ -13,26 +14,15 @@ export function spotifyDrawer(provider: SpotifyProvider, volume: number, show: (
   const wipe = panel.querySelector<HTMLButtonElement>('#wipe')!
   const callback = location.pathname === '/callback'
   form.querySelector('code')!.textContent = redirectURI || 'http://127.0.0.1:3333/callback'
-  submit.disabled = !redirectURI
+  submit.disabled = true
   if (!redirectURI) status.textContent = 'Use the local Go server at 127.0.0.1:3333 or open the HTTPS site.'
   let cleared = false
-  void shelf
-    .spotifyID()
-    .then((id) => {
-      if (!cleared && id) {
-        if (!client.value) client.value = id
-        session.hidden = false
-      }
-    })
-    .catch(() => {
-      status.textContent = 'Allow browser storage to save a Client ID.'
-    })
   form.onsubmit = async (e) => {
     e.preventDefault()
     submit.disabled = true
     wipe.disabled = true
     try {
-      await authorize(client.value.trim())
+      await authorize(client.value.trim(), remember.checked)
     } catch {
       status.textContent = 'Could not start sign-in. Check the Client ID and browser storage.'
       submit.disabled = wipe.disabled = false
@@ -41,28 +31,43 @@ export function spotifyDrawer(provider: SpotifyProvider, volume: number, show: (
   wipe.onclick = async () => {
     cleared = true
     wipe.disabled = true
+    submit.disabled = true
+    client.value = ''
+    remember.checked = false
+    list.replaceChildren()
     try {
       await provider.wipe()
-      client.value = ''
-      list.replaceChildren()
       session.hidden = true
       form.hidden = false
       status.textContent = 'Disconnected. Client ID and session cleared.'
     } catch {
-      status.textContent = 'Disconnected. Could not erase the Client ID. Check browser storage and retry.'
+      status.textContent = 'Could not finish clearing Spotify data. Check browser storage and retry.'
     } finally {
       wipe.disabled = false
+      submit.disabled = !redirectURI
     }
   }
-  if (!callback) return
-  show()
-  form.hidden = true
-  status.textContent = 'Verifying Spotify sign-in…'
-  void provider
-    .callback(volume)
-    .then(async () => {
+  if (callback) {
+    show()
+    form.hidden = true
+    status.textContent = 'Verifying Spotify sign-in…'
+  }
+  void shelf
+    .spotify()
+    .then(async (login) => {
       if (cleared) return
-      session.hidden = false
+      if (!client.value) client.value = login.clientId
+      session.hidden = !login.clientId
+      if (!callback) {
+        if (!redirectURI || !login.clientId || !login.refreshToken) {
+          submit.disabled = !redirectURI
+          return
+        }
+        form.hidden = true
+        status.textContent = 'Reconnecting Spotify…'
+      }
+      await provider.connect(volume, login)
+      if (cleared) return
       try {
         const items = await provider.library()
         if (cleared) return
@@ -83,6 +88,7 @@ export function spotifyDrawer(provider: SpotifyProvider, volume: number, show: (
     .catch((error) => {
       if (cleared) return
       form.hidden = false
+      submit.disabled = !redirectURI
       status.textContent =
         error instanceof Error && error.message.startsWith('Login expired')
           ? error.message

@@ -3,8 +3,8 @@ Description=ThirtyThree loopback music player
 
 [Service]
 Type=simple
-WorkingDirectory=/absolute/path/to/thirtythree
-ExecStart=/absolute/path/to/thirtythree/thirtythree-server
+WorkingDirectory=@REPO_ROOT@
+ExecStart="@REPO_ROOT@/local-server/thirtythree-server"
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

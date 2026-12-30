@@ -1,104 +1,92 @@
 # ThirtyThree
 
-ThirtyThree is a 3D record player for music on your computer and tracks on [Audius](https://audius.co/). Press **Space** to start *Midnight Rhodes Loop*. Pick *Rainy Dub Study* from the wooden crate to hear the other side. Both recordings are synthesized in the browser and work offline.
+ThirtyThree is a 3D record player that runs in your browser. Press **Space** to play *Midnight Rhodes Loop*, or open **My Crate** to load an album from your computer or stream a track from [Audius](https://audius.co/). Spotify is optional.
 
-![The walnut turntable with Midnight Rhodes Loop on the platter](docs/screenshots/desk.jpg)
+![Midnight Rhodes Loop on the walnut turntable beside the record crate](docs/screenshots/desk.jpg)
 
-## Play a record
+## Deploy to Cloudflare
 
-Click a sleeve to load it, then click the cue lever or press **C** to lower the needle. Drag the tonearm toward the spindle to skip ahead. The arrow keys move five seconds at a time.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ibfavas/thirtythree)
 
-Try switching from 33⅓ to 45 RPM while a chord is ringing. The music speeds up by 35% and rises in pitch. Drag the pitch fader for finer adjustments between −8% and +8%. Drag or scroll over the two knobs to change volume and warmth. The keyboard button opens the controls and shortcut list.
+1. For a manual Cloudflare Pages deployment, connect this GitHub repository and choose the `main` branch.
+2. Set the build command to `npm run build` and the output directory to `dist`.
 
-Drag the desk to orbit, scroll to zoom, or use the camera menu for the tonearm and crate views. Media keys also work in browsers that support Media Session.
+## How it works
 
-![A close view of the chrome tonearm, cartridge and record grooves](docs/screenshots/tonearm.jpg)
+Click a sleeve to load a record. Press **C** to lower the needle, then drag the tonearm toward the spindle to skip ahead. Drag the desk to orbit the camera or scroll to zoom.
 
-## Fill the crate
+The [Blender script](blender/build_thirtythree.py) uses `bpy` to build the deck and export a [Draco-compressed GLB](public/models/thirtythree.glb). [Three.js](src/scene/) loads the model, puts the cover art on the sleeve and label, and maps the knobs, fader and tonearm to playback controls.
 
-Open **My Crate → Local → Add Music Folder** or drop a folder on the player. ThirtyThree reads tags and embedded covers with `music-metadata`. Tracks with the same album share a sleeve. Files without album tags are grouped by subfolder. Missing artwork gets a printed landscape generated from the record's name.
+Switch from 33⅓ to 45 RPM during a sustained chord and you'll hear it rise in pitch as the record speeds up by 35%. The pitch fader adjusts speed by another ±8%. [Web Audio](src/audio/turntableAudio.ts) generates the needle-drop thump and surface noise. The warmth knob adds gentle distortion. Audius streams that block audio processing play without that effect.
 
-Browsers with the File System Access API can remember a folder handle. If access expires, choose **Reconnect Folder**. With the file picker or drag and drop, select the files again after a reload. Your audio stays on your device.
+![The cartridge and tonearm above the record grooves](docs/screenshots/tonearm.jpg)
 
-Under **Online**, browse trending tracks or search Audius by artist or title. The plus button saves a track to the crate. The share button copies a link or opens the system share sheet. A link such as `/#track=JNXQ74Z&vinyl=forest` loads that track on green vinyl and waits for the listener to press play. Sharing a local track only shares the app address.
+### The hybrid crate
 
-Heart an album or a track to find it in **Favorites**. Star an artist to filter the crate under **Artists**. Click the cover or title in the player to change the title, artist or vinyl color. IndexedDB stores those changes, saved Audius tracks, likes, follows and playback settings in the current browser. The original files stay untouched.
+- **Local** reads tags and covers from a folder you choose. The File System Access API lets ThirtyThree save a folder handle in IndexedDB. Your music stays on your device. If permission expires, choose **Reconnect Folder**.
+- **Online** searches and streams through the Audius API. Save a track with **+** or share a link. The URL fragment carries the track ID and vinyl color, as in `/#track=JNXQ74Z&vinyl=forest`. The listener presses Play to start.
+- **Demo records** work offline. [Web Audio](src/audio/grooves.ts) synthesizes the chords, drums and bass for *Midnight Rhodes Loop* and *Rainy Dub Study* in your browser.
 
-![The crate drawer with the two built-in records and folder picker](docs/screenshots/library.jpg)
+IndexedDB also stores saved Audius tracks, favorites, edits and playback settings. Editing a sleeve leaves the original file alone.
 
-## Run locally
+![My Crate with the two demo records and the folder picker](docs/screenshots/library.jpg)
 
-Use Node.js 22.12 or later and npm. The repository includes the Blender scene and exported model, so you can start the app immediately.
+You can install ThirtyThree as a progressive web app from your browser or use **Add to Home Screen** on iOS. After the first visit, the service worker caches the player, fonts, model and Draco decoder. Audius and Spotify still need a network connection.
+
+## Run at login on Linux
+
+The [Go server](local-server/main.go) serves `dist/` and reads the same [security and cache headers](public/_headers) as Cloudflare Pages. Budget roughly 5 MB of RAM for the idle server. Browser memory is separate.
+
+From the checkout, run the installer as your regular user. It needs Go 1.22 or newer and a systemd user session. If the production build is missing, it also needs Node.js 22.12 or newer and npm.
 
 ```sh
-npm ci
+./local-server/install.sh
+```
+
+Open [http://127.0.0.1:3333](http://127.0.0.1:3333). The server binds only to IPv4 loopback, so other machines on your network can't reach it. Spotify requires an explicit loopback IP for HTTP redirects and rejects `localhost`.
+
+The installer builds the server, writes `~/.config/systemd/user/thirtythree.service` and starts it now and at login. Keep the checkout in place. To check the service, run `systemctl --user status thirtythree.service`.
+
+To stop the server and remove the service and its binary, run the uninstaller before moving or deleting the checkout.
+
+```sh
+./local-server/uninstall.sh
+```
+
+## Spotify with your own Client ID (BYOK)
+
+Browser playback requires **Spotify Premium**. Spotify's [development mode](https://developer.spotify.com/documentation/web-api/concepts/quota-modes) limits new developers to one Client ID and up to five authorized users per app.
+
+1. Create an app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) with the Web API and Web Playback SDK enabled.
+2. Register `http://127.0.0.1:3333/callback` for the local server. For a deployment, use `https://your-domain.example/callback` with your actual hostname. Each address must match the redirect URI in the drawer exactly.
+3. Open **My Crate → Spotify**, paste the Client ID and choose **Connect Spotify (BYOK)**. ThirtyThree uses OAuth 2.0 with PKCE and checks the login state on return. It never needs a client secret.
+4. In Spotify's device picker, select **ThirtyThree** and start a track. The drawer links to your saved tracks and followed artists.
+
+By default, IndexedDB remembers only your Client ID. Both tokens stay in memory and a reload ends the session. On a trusted device, check **Keep me signed in on this device** to save the refresh token and access-token expiry in IndexedDB. ThirtyThree requests a fresh access token on load and about a minute before the hour-long token expires. The access token always stays in memory.
+
+**Disconnect & Wipe** disconnects the player and clears the Client ID and tokens from this browser. To revoke the app's permission at Spotify, open [Manage apps](https://www.spotify.com/account/apps/).
+
+Spotify's Web Playback SDK handles the DRM-protected stream. The platter and tonearm follow playback, but the 33⅓/45 RPM switch, ±8% pitch fader and warmth knob can't change Spotify audio.
+
+## Mobile and browser limits
+
+On phones, Three.js renders directly with native hardware MSAA and skips `EffectComposer` bloom to target 60 FPS. Frame rate depends on the device.
+
+Browsers without the File System Access directory picker, including mobile Safari and Firefox, use the standard folder or file picker. They can't keep a folder handle across reloads, so you'll need to select your music again.
+
+## Local development
+
+Use Node.js 22.12 or newer. The repository includes the exported model, so you can run the player without Blender.
+
+```sh
+npm install
 npm run dev
 ```
 
-To check the installable version, run the production build and open the localhost address printed by Vite.
+Build the production site in `dist/` with `npm run build`. Use the Go server for local Spotify sign-in. The Vite development port doesn't match the registered callback.
 
-```sh
-npm run build
-npm run preview
-```
-
-Visit once over HTTPS or localhost and let the service worker finish caching. Choose **Install App** when the browser offers it, or use **Add to Home Screen** on iOS. Workbox caches the app shell, fonts, model and local Draco decoders. Audius streaming still needs a network connection. Closing the player stops playback. The browser manages the service worker. The optional Go server below runs independently.
-
-## Optional Spotify connection
-
-Local folders and Audius work without an account. To play Spotify, you need Premium and your own app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). Enable the Web Playback SDK and Web API. Register the exact redirect shown under **My Crate → Spotify**.
-
-- On your computer, use `http://127.0.0.1:3333/callback` with the Go server below. Spotify requires the numeric loopback address instead of `localhost`.
-- On Cloudflare Pages, register `https://your-domain.example/callback` with your actual hostname. Register each domain you use separately.
-
-Paste only the **Client ID** and choose **Connect Spotify (BYOK)**. After authorization, open Spotify, choose **ThirtyThree** in its device picker and start a track. The drawer links to saved tracks and followed artists. This keeps the permissions limited to streaming, reading your library, followed artists and private profile. Selecting a track through the Web API would require a separate playback-control permission.
-
-The browser uses PKCE and checks a single-use state value before exchanging the code. IndexedDB remembers the Client ID. Access and refresh tokens stay in memory, so reloads require a new connection. **Disconnect & Wipe** clears the local connection and ID. To revoke the app’s authorization at Spotify, use [Manage apps](https://www.spotify.com/account/apps/).
-
-Spotify sends audio directly through its SDK. The platter and tonearm follow its transport. Speed, pitch and warmth controls remain available for local music, demos and Audius.
-
-## Low-memory local server
-
-Run these commands from the checkout with Go 1.22 or newer and the npm dependencies installed.
-
-```sh
-npm run build
-go build -o thirtythree-server ./local-server
-./thirtythree-server
-```
-
-Open [127.0.0.1:3333](http://127.0.0.1:3333/). The server listens only on IPv4 loopback and reads the security and caching rules from `dist/_headers` at startup. Restart it after changing the headers.
-
-For automatic startup on Linux, stop the foreground server, then install the [user service](local-server/thirtythree.service). Replace both `/absolute/path/to/thirtythree` placeholders in the installed copy with the checkout’s absolute path before enabling it.
-
-```sh
-install -Dm644 local-server/thirtythree.service ~/.config/systemd/user/thirtythree.service
-${EDITOR:-vi} ~/.config/systemd/user/thirtythree.service
-systemctl --user daemon-reload
-systemctl --user enable --now thirtythree.service
-```
-
-To stop it and turn off login startup, run `systemctl --user disable --now thirtythree.service`.
-
-## How the deck works
-
-[Blender's Python script](blender/build_thirtythree.py) builds the hardware at real scale. It bakes the walnut grain, brushed aluminum and groove normals into the asset. The platter and record share a spindle axis. The tonearm rotates at the gimbal. To rebuild both [the scene](blender/thirtythree_scene.blend) and [the GLB](public/models/thirtythree.glb), run this from the repository root with Blender 5.2 LTS and its glTF exporter.
+To regenerate the [Blender scene](blender/thirtythree_scene.blend) and GLB, run this from the repository root with Blender 5.2 LTS and its glTF exporter.
 
 ```sh
 blender --background --python blender/build_thirtythree.py
 ```
-
-The checked-in export has 51,557 triangles and weighs about 4.1 MiB. Commit the binary directly when regenerating it. [Three.js](src/scene/) loads the Draco mesh, applies the current cover to the label and jackets, and maps pointer input to the named controls. A procedural deck takes over if the GLB is missing. Rendering stops while the tab is hidden. Audio can keep playing.
-
-[The audio engine](src/audio/turntableAudio.ts) controls a media element with pitch correction disabled. Web Audio adds a needle thump, waveshaping and a loop of surface noise at the end of a side. A stream that blocks cross-origin audio processing can play directly, bypassing the waveshaper. [The demo generator](src/audio/grooves.ts) renders the chords, bass and drums to in-memory PCM.
-
-The app uses TypeScript, Vite, Three.js, Web Audio and `vite-plugin-pwa`. The [build skills](skills/) include the Blender, Three.js, interface, performance, release and writing references used for this project.
-
-## Deploy on Cloudflare Pages
-
-1. In the Cloudflare dashboard, open **Workers & Pages → Pages** and connect the GitHub repository.
-2. Select `main` as the production branch and leave the project root at the repository root.
-3. Set the build command to `npm run build` and the output directory to `dist`.
-4. Deploy and open the generated HTTPS address. Attach a custom domain in Pages if you want one.
-
-Vite serves from `/`. [The Pages headers](public/_headers) cache hashed assets and GLBs for a year and revalidate the service worker and manifest. If you replace the model at its existing URL, purge the cached GLB when deploying.

@@ -1,8 +1,9 @@
-import { shelf } from './store'
+import { shelf, type SpotifyLogin } from './store'
 import type { Track } from '../types'
 
 const scopes = 'streaming user-library-read user-follow-read user-read-private'
 const transaction = 'thirtythree.spotify.login'
+const refreshAhead = 60000
 const allowedOrigin =
   location.origin === 'http://127.0.0.1:3333' ||
   (location.protocol === 'https:' && location.hostname !== 'localhost')
@@ -61,13 +62,16 @@ function coverURL(song: Song) {
 }
 
 // Keep the verifier only across the same-tab redirect. Consume it once, even on denial.
-export async function authorize(clientId: string) {
+export async function authorize(clientId: string, remember: boolean) {
   if (!redirectURI || !/^[a-f0-9]{32}$/i.test(clientId)) throw Error('Enter a valid Spotify Client ID.')
   const verifier = random(),
     state = random()
   const challenge = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   await shelf.setSpotifyID(clientId)
-  sessionStorage.setItem(transaction, JSON.stringify({ verifier, state, clientId, created: Date.now() }))
+  sessionStorage.setItem(
+    transaction,
+    JSON.stringify({ verifier, state, clientId, remember, created: Date.now() }),
+  )
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
@@ -111,10 +115,11 @@ export interface SpotifyItem {
 }
 export class SpotifyProvider {
   private player?: Player
-  private clientId = ''
+  private login: SpotifyLogin = { clientId: '' }
+  private remember = false
   private access = ''
-  private refresh = ''
   private expires = 0
+  private refreshTimer?: number
   private renewing?: Promise<string>
   private lifetime = new AbortController()
   private offset = 0
@@ -130,35 +135,60 @@ export class SpotifyProvider {
   }
   private async exchange(params: Record<string, string>) {
     const { signal } = this.lifetime
+    const login = this.login
     const res = await fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
       redirect: 'error',
       signal,
-      body: new URLSearchParams({ client_id: this.clientId, ...params }),
+      body: new URLSearchParams({ client_id: login.clientId, ...params }),
     })
-    if (!res.ok) throw Error('Spotify authorization failed. Reconnect to try again.')
+    if (!res.ok) {
+      if (this.remember && login.refreshToken && (res.status === 400 || res.status === 401))
+        await shelf.updateSpotifyRefresh(login, '', 0)
+      throw Error('Spotify authorization failed. Reconnect to try again.')
+    }
     const data = await res.json()
     signal.throwIfAborted()
-    if (typeof data.access_token !== 'string' || !Number.isFinite(data.expires_in))
+    if (
+      typeof data.access_token !== 'string' ||
+      !data.access_token ||
+      !Number.isFinite(data.expires_in) ||
+      data.expires_in <= 0
+    )
       throw Error('Invalid Spotify response.')
+    // A refresh response may omit refresh_token when the existing one is still valid.
+    const refreshToken = data.refresh_token ?? login.refreshToken
+    if (!refreshToken || typeof refreshToken !== 'string') throw Error('Missing Spotify refresh token.')
+    const expires = Date.now() + data.expires_in * 1000
+    if (this.remember) {
+      await shelf.updateSpotifyRefresh(login, refreshToken, expires)
+      signal.throwIfAborted()
+    }
     this.access = data.access_token
-    if (typeof data.refresh_token === 'string') this.refresh = data.refresh_token
-    this.expires = Date.now() + data.expires_in * 1000
+    this.login = { clientId: login.clientId, refreshToken }
+    this.expires = expires
+    clearTimeout(this.refreshTimer)
+    this.refreshTimer = window.setTimeout(() => {
+      void this.token().catch(() => {
+        if (!signal.aborted) this.status('Could not refresh Spotify. Check your connection or sign in again.')
+      })
+    }, Math.max(1000, expires - Date.now() - refreshAhead))
     return this.access
   }
   private async token() {
-    if (this.access && Date.now() + 60000 < this.expires) return this.access
-    if (!this.refresh) throw Error('Reconnect Spotify to continue.')
+    if (this.access && Date.now() + refreshAhead < this.expires) return this.access
+    if (!this.login.refreshToken) throw Error('Reconnect Spotify to continue.')
     if (!this.renewing)
-      this.renewing = this.exchange({ grant_type: 'refresh_token', refresh_token: this.refresh }).finally(
-        () => {
-          this.renewing = undefined
-        },
-      )
+      this.renewing = this.exchange({
+        grant_type: 'refresh_token',
+        refresh_token: this.login.refreshToken,
+      }).finally(() => {
+        this.renewing = undefined
+      })
     return this.renewing
   }
 
-  async callback(volume: number) {
+  private async callback() {
     const params = new URLSearchParams(location.search)
     history.replaceState(null, '', '/')
     const raw = sessionStorage.getItem(transaction)
@@ -175,19 +205,30 @@ export class SpotifyProvider {
       Date.now() - pending.created > 600000 ||
       Date.now() < pending.created ||
       !/^[\w-]{43}$/.test(pending.verifier) ||
-      pending.clientId !== (await shelf.spotifyID())
+      !this.login.clientId ||
+      pending.clientId !== this.login.clientId
     ) {
       throw Error('Login expired or not recognized. Start a new Spotify connection.')
     }
     if (params.has('error') || !code || params.getAll('code').length !== 1)
       throw Error('Spotify authorization canceled.')
-    this.clientId = pending.clientId
+    this.remember = pending.remember === true
     await this.exchange({
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectURI,
       code_verifier: pending.verifier,
     })
+  }
+
+  async connect(volume: number, login: SpotifyLogin) {
+    this.login = login
+    if (location.pathname === '/callback') await this.callback()
+    else {
+      this.remember = true
+      await this.token()
+    }
+    this.lifetime.signal.throwIfAborted()
     const spotify = await sdk()
     this.lifetime.signal.throwIfAborted()
     const player = (this.player = new spotify.Player({
@@ -296,13 +337,15 @@ export class SpotifyProvider {
     const player = this.player
     this.player = undefined
     this.lifetime.abort()
-    this.access = this.refresh = this.clientId = ''
+    clearTimeout(this.refreshTimer)
+    this.access = ''
+    this.login = { clientId: '' }
     this.expires = 0
-    sessionStorage.removeItem(transaction)
-    this.playback(null, true)
     try {
       player?.disconnect()
     } finally {
+      this.playback(null, true)
+      sessionStorage.removeItem(transaction)
       await shelf.setSpotifyID('')
     }
   }

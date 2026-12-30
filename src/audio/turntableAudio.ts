@@ -1,4 +1,5 @@
 import { clamp, type Controls, type Track } from '../types'
+import type { SpotifyProvider } from '../library/spotifyProvider'
 import { groove } from './grooves'
 
 export class TurntableAudio implements Controls {
@@ -28,11 +29,17 @@ export class TurntableAudio implements Controls {
   constructor(
     private notify: (message: string) => void,
     private updated: () => void,
+    private spotify: SpotifyProvider,
   ) {}
+  get spotifyActive() {
+    return this.track?.source === 'spotify'
+  }
   get duration() {
+    if (this.spotifyActive) return this.track?.seconds ?? 0
     return this.media.duration || this.track?.seconds || 0
   }
   get time() {
+    if (this.spotifyActive) return this.spotify.time
     return this.media.currentTime || this.seekTo
   }
   get progress() {
@@ -73,7 +80,7 @@ export class TurntableAudio implements Controls {
     this.mix()
   }
   private mix() {
-    if (!this.ctx) return
+    if (this.spotifyActive || !this.ctx) return
     const now = this.ctx.currentTime
     this.master!.gain.setTargetAtTime(this.volume, now, 0.016)
     if (this.direct) this.media.volume = this.volume
@@ -133,7 +140,31 @@ export class TurntableAudio implements Controls {
     }
     el.src = this.url
   }
+  // The SDK owns the audio. Mirror only the transport and position on the deck.
+  syncSpotify(track: Track, paused: boolean) {
+    if (!this.spotifyActive) {
+      clearInterval(this.ramp)
+      clearTimeout(this.drop)
+      this.input?.disconnect()
+      this.input = undefined
+      this.media.onended = this.media.onerror = this.media.onloadedmetadata = null
+      this.media.pause()
+      this.media.removeAttribute('src')
+      this.media.load()
+      if (this.url.startsWith('blob:')) URL.revokeObjectURL(this.url)
+      this.url = ''
+      if (this.ctx) this.dust!.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01)
+      this.spotify.control('setVolume', this.volume)
+      this.runout = false
+    }
+    this.track = track
+    if (!paused) this.powered = true
+    this.playing = this.down = !paused
+    this.rate = paused ? 0 : 1
+    this.update()
+  }
   load(track: Track) {
+    if (this.spotifyActive && this.playing) this.spotify.control('pause')
     clearInterval(this.ramp)
     clearTimeout(this.drop)
     this.playing = this.down = this.runout = false
@@ -205,6 +236,10 @@ export class TurntableAudio implements Controls {
     }, 450)
   }
   play() {
+    if (this.spotifyActive) {
+      this.spotify.control('resume')
+      return
+    }
     if (this.playing || !this.url) return
     if (this.runout || this.media.ended) this.media.currentTime = this.seekTo = 0
     this.powered = this.playing = this.down = true
@@ -213,6 +248,11 @@ export class TurntableAudio implements Controls {
     this.update()
   }
   stop(lift = false) {
+    if (this.spotifyActive) {
+      this.spotify.control('pause')
+      this.update()
+      return
+    }
     clearTimeout(this.drop)
     this.playing = this.down = this.runout = false
     if (lift) this.media.pause()
@@ -227,6 +267,10 @@ export class TurntableAudio implements Controls {
   }
   seek(f: number) {
     const t = clamp(f) * this.duration
+    if (this.spotifyActive) {
+      this.spotify.control('seek', t)
+      return
+    }
     this.seekTo = t
     if (this.media.readyState) this.media.currentTime = t
     if (this.runout) {
@@ -236,6 +280,14 @@ export class TurntableAudio implements Controls {
     this.updated()
   }
   adjust(key: 'volume' | 'warmth' | 'rpm' | 'pitch', v: number) {
+    if (this.spotifyActive) {
+      if (key === 'volume') {
+        this.volume = clamp(v)
+        this.spotify.control('setVolume', this.volume)
+        this.updated()
+      }
+      return
+    }
     if (key === 'rpm') this.rpm = v === 45 ? 45 : 33
     else if (key === 'pitch') this.pitch = clamp(v, -8, 8)
     else this[key] = clamp(v)

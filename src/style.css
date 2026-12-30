@@ -774,3 +774,136 @@ dialog #toast {
     transition: none !important;
   }
 }
+
+#spotify-panel {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+#spotify-panel h3,
+#spotify-track,
+#spotify-library a,
+#spotify-session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#spotify-panel h3 {
+  margin: 0;
+  font-size: 18px;
+}
+#spotify-panel svg,
+#spotify-track svg {
+  color: #1ed760;
+  flex-shrink: 0;
+}
+#spotify-tab[aria-pressed='true'] {
+  color: #1ed760;
+}
+#spotify-panel a,
+#spotify-track {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+#spotify-panel a:hover,
+#spotify-track:hover {
+  color: #1ed760;
+}
+#spotify-track {
+  min-width: 38px;
+  height: 38px;
+  justify-content: center;
+}
+#spotify-form code {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: all;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  border: var(--line);
+  border-radius: 8px;
+  margin: 0 0 16px;
+}
+#client-id {
+  margin: 6px 0 14px;
+  font-size: 16px;
+}
+#spotify-form .action {
+  background: #1ed760;
+  color: #101712;
+  border-radius: 24px;
+}
+#spotify-session {
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+#wipe {
+  border: var(--line);
+  padding: 0 10px;
+  font-size: 13px;
+}
+#spotify-library a {
+  padding: 12px 0;
+  border-bottom: var(--line);
+  text-decoration: none;
+  font-size: 14px;
+}
+#spotify-library span {
+  overflow-wrap: anywhere;
+}
+#spotify-status:empty {
+  display: none;
+}
+button:disabled,
+input:disabled {
+  cursor: default;
+}
+#controls :disabled,
+#spotify-form :disabled {
+  opacity: 0.55;
+}
+#editing:disabled:hover img {
+  filter: none;
+}
+#editing:disabled:hover svg {
+  opacity: 0;
+}
+#details:disabled {
+  color: inherit;
+}
+@media (max-width: 420px) {
+  .tabs {
+    gap: 4px;
+  }
+  .tabs button {
+    min-width: 0;
+    font-size: 12px;
+  }
+  #spotify-tab {
+    min-width: 30px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog {
+    transition:
+      opacity 0.16s ease-out,
+      transform 0.16s ease-out,
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+  dialog:not([open]) {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  dialog::backdrop {
+    transition:
+      opacity 0.16s ease-out,
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+  dialog:not([open])::backdrop {
+    opacity: 0;
+  }
+}

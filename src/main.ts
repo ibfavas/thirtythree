@@ -4,6 +4,8 @@ import { TurntableAudio } from './audio/turntableAudio'
 import { setupScene } from './scene/setupScene'
 import { AudiusProvider, type Artist } from './library/AudiusProvider'
 import { LocalLibraryProvider } from './library/LocalLibraryProvider'
+import { SpotifyProvider, spotifyLink } from './library/spotifyProvider'
+import { spotifyDrawer } from './library/spotifyDrawer'
 import { art, stamp } from './library/art'
 import { group, demos, shelf, defaults } from './library/store'
 import { wax, type Actions, type Track, type Vinyl } from './types'
@@ -38,7 +40,7 @@ function symbol(button: HTMLElement, name: Icon, title: string) {
   button.dataset.symbol = name
   button.title = title
   button.setAttribute('aria-label', title)
-  button.innerHTML = icon(name)
+  button.replaceChildren(icon(name))
 }
 function range(id: string, v: number) {
   const node = input(id)
@@ -48,7 +50,27 @@ function range(id: string, v: number) {
 function fmt(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
-const audio = new TurntableAudio(notify, update)
+const spotify = new SpotifyProvider(
+  (track, paused) => {
+    if (!track) {
+      if (audio.spotifyActive) load(library[Math.max(0, index)])
+      return
+    }
+    if (paused && !audio.spotifyActive) return
+    const changed = current.source !== 'spotify' || current.id !== track.id
+    audio.syncSpotify(track, paused)
+    if (changed) {
+      current = track
+      if (edit.open) edit.close()
+      void paint()
+    }
+  },
+  (message) => {
+    el('spotify-status').textContent = message
+    if (!drawer.open) notify(message)
+  },
+)
+const audio = new TurntableAudio(notify, update, spotify)
 let room: Awaited<ReturnType<typeof setupScene>> | undefined
 function timeline() {
   range('seek', audio.progress * 1000)
@@ -59,13 +81,18 @@ function update() {
   symbol(btn('play'), audio.playing ? 'pause' : 'play', audio.playing ? 'Pause' : 'Play')
   symbol(btn('mute'), audio.volume === 0 ? 'mute' : 'volume', audio.volume === 0 ? 'Unmute' : 'Mute')
   range('volume', audio.volume * 100)
-  range('warmth', audio.warmth * 100)
-  range('pitch', audio.pitch)
-  el('pitch-value').textContent = audio.pitch.toFixed(1) + '%'
-  el('warmth-value').textContent = Math.round(audio.warmth * 100) + '%'
-  document
-    .querySelectorAll<HTMLElement>('[data-rpm]')
-    .forEach((b) => buttonState(b, Number(b.dataset.rpm) === audio.rpm))
+  const locked = audio.spotifyActive
+  input('pitch').disabled = input('warmth').disabled = locked
+  el('spotify-controls').hidden = !locked
+  el('vinyl-controls').hidden = locked
+  range('warmth', locked ? 0 : audio.warmth * 100)
+  range('pitch', locked ? 0 : audio.pitch)
+  el('pitch-value').textContent = locked ? '—' : audio.pitch.toFixed(1) + '%'
+  el('warmth-value').textContent = locked ? '—' : Math.round(audio.warmth * 100) + '%'
+  document.querySelectorAll<HTMLButtonElement>('[data-rpm]').forEach((b) => {
+    b.disabled = locked
+    buttonState(b, !locked && Number(b.dataset.rpm) === audio.rpm)
+  })
   timeline()
   room?.refresh()
 }
@@ -107,7 +134,13 @@ function readout() {
   el('title').textContent = current.title
   el('artist').textContent = current.artist
   buttonState(btn('like'), prefs.likes.includes(key(current)))
-  symbol(btn('share'), 'share', current.source === 'audius' ? 'Share record' : 'Share player')
+  const linked = current.source === 'spotify'
+  btn('details').disabled = btn('editing').disabled = btn('like').hidden = linked
+  const link = el<HTMLAnchorElement>('spotify-track')
+  link.hidden = !linked
+  if (linked) link.href = spotifyLink('track', current.id)
+  else link.removeAttribute('href')
+  symbol(btn('share'), 'share', current.source === 'audius' || linked ? 'Share record' : 'Share player')
   document.title = current.title + ' — ThirtyThree'
 }
 async function paint(selected = -1) {
@@ -151,6 +184,10 @@ function choose(t: Track, slot?: number) {
   void fill()
 }
 function skip(offset: number) {
+  if (audio.spotifyActive) {
+    spotify.control(offset > 0 ? 'nextTrack' : 'previousTrack')
+    return
+  }
   const i = index < 0 ? 0 : (index + offset + library.length) % library.length
   load(library[i], i, audio.playing)
   void fill()
@@ -162,6 +199,7 @@ const actions: Actions = {
   seek: (progress) => audio.seek(progress),
   select: (i) => choose(slots[i % slots.length], i),
   change(k, v) {
+    if (audio.spotifyActive && k !== 'volume') return
     audio.adjust(k, v)
     Object.assign(prefs, { [k]: audio[k] })
     clearTimeout(saveTimer)
@@ -252,13 +290,19 @@ document.querySelectorAll('dialog').forEach((d) => {
   }
 })
 btn('share').onclick = async () => {
-  const url = current.source === 'audius' ? api.link(current) : location.origin + '/'
+  const url =
+    current.source === 'spotify'
+      ? spotifyLink('track', current.id)
+      : current.source === 'audius'
+        ? api.link(current)
+        : location.origin + '/'
   try {
-    if (navigator.share && current.source === 'audius') await navigator.share({ title: current.title, url })
+    if (navigator.share && (current.source === 'audius' || current.source === 'spotify'))
+      await navigator.share({ title: current.title, url })
     else {
       await navigator.clipboard.writeText(url)
       notify(
-        current.source === 'audius'
+        current.source === 'audius' || current.source === 'spotify'
           ? 'Record link copied'
           : 'Player link copied. Audius records include the track.',
       )
@@ -415,6 +459,9 @@ function render() {
   tabs.forEach((b, i) => buttonState(b, i === tab))
   el('local').hidden = tab !== 0
   el('search').hidden = tab !== 1
+  el('spotify-panel').hidden = tab !== 4
+  list.hidden = tab === 4
+  if (tab === 4) return
   const records = group(library.map(edited))
   if (albumId) {
     const album = records.find((a) => a[0].record === albumId)
@@ -558,6 +605,10 @@ async function openShared() {
 load(current)
 void fill()
 for (const folder of folders) void ingest(local.connect(folder), folder)
+spotifyDrawer(spotify, audio.volume, () => {
+  tab = 4
+  actions.crate()
+})
 window.onhashchange = openShared
 void openShared()
 try {

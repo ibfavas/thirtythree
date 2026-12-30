@@ -42,7 +42,43 @@ npm run build
 npm run preview
 ```
 
-Visit once over HTTPS or localhost and let the service worker finish caching. Choose **Install App** when the browser offers it, or use **Add to Home Screen** on iOS. Workbox caches the app shell, fonts, model and local Draco decoders. Audius streaming still needs a network connection. No resident server, polling worker or background audio service runs after you close the app. The browser manages service worker lifetime.
+Visit once over HTTPS or localhost and let the service worker finish caching. Choose **Install App** when the browser offers it, or use **Add to Home Screen** on iOS. Workbox caches the app shell, fonts, model and local Draco decoders. Audius streaming still needs a network connection. Closing the player stops playback. The browser manages the service worker. The optional Go server below runs independently.
+
+## Optional Spotify connection
+
+Local folders and Audius work without an account. To play Spotify, you need Premium and your own app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). Enable the Web Playback SDK and Web API. Register the exact redirect shown under **My Crate → Spotify**.
+
+- On your computer, use `http://127.0.0.1:3333/callback` with the Go server below. Spotify requires the numeric loopback address instead of `localhost`.
+- On Cloudflare Pages, register `https://your-domain.example/callback` with your actual hostname. Register each domain you use separately.
+
+Paste only the **Client ID** and choose **Connect Spotify (BYOK)**. After authorization, open Spotify, choose **ThirtyThree** in its device picker and start a track. The drawer links to saved tracks and followed artists. This keeps the permissions limited to streaming, reading your library, followed artists and private profile. Selecting a track through the Web API would require a separate playback-control permission.
+
+The browser uses PKCE and checks a single-use state value before exchanging the code. IndexedDB remembers the Client ID. Access and refresh tokens stay in memory, so reloads require a new connection. **Disconnect & Wipe** clears the local connection and ID. To revoke the app’s authorization at Spotify, use [Manage apps](https://www.spotify.com/account/apps/).
+
+Spotify sends audio directly through its SDK. The platter and tonearm follow its transport. Speed, pitch and warmth controls remain available for local music, demos and Audius.
+
+## Low-memory local server
+
+Run these commands from the checkout with Go 1.22 or newer and the npm dependencies installed.
+
+```sh
+npm run build
+go build -o thirtythree-server ./local-server
+./thirtythree-server
+```
+
+Open [127.0.0.1:3333](http://127.0.0.1:3333/). The server listens only on IPv4 loopback and reads the security and caching rules from `dist/_headers` at startup. Restart it after changing the headers.
+
+For automatic startup on Linux, stop the foreground server, then install the [user service](local-server/thirtythree.service). Replace both `/absolute/path/to/thirtythree` placeholders in the installed copy with the checkout’s absolute path before enabling it.
+
+```sh
+install -Dm644 local-server/thirtythree.service ~/.config/systemd/user/thirtythree.service
+${EDITOR:-vi} ~/.config/systemd/user/thirtythree.service
+systemctl --user daemon-reload
+systemctl --user enable --now thirtythree.service
+```
+
+To stop it and turn off login startup, run `systemctl --user disable --now thirtythree.service`.
 
 ## How the deck works
 

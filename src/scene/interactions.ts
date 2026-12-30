@@ -46,6 +46,8 @@ export function interact(
     hits.length = 0
     let o: T.Object3D | null = ray.intersectObject(root, true, hits)[0]?.object
     while (o && o.parent !== root) o = o.parent
+    if (state.spotifyActive && o && ['Button_33', 'Button_45', 'Fader_Pitch', 'Knob_Warmth'].includes(o.name))
+      return ''
     return o && (labels[o.name] || o.name.startsWith('Crate_Sleeve')) ? o.name : ''
   }
   function tooltip(e: MouseEvent, id: string) {

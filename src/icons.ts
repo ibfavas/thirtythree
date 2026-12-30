@@ -1,4 +1,6 @@
 const paths = {
+  spotify:
+    '<path stroke="none" fill="currentColor" fill-rule="evenodd" d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.6 0 12 0Zm5.52 17.29a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.15a.75.75 0 1 1-.33-1.46c4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.25 1.03Zm1.47-3.27a.94.94 0 0 1-1.29.31c-3.23-1.99-8.16-2.57-11.98-1.42a.94.94 0 0 1-.54-1.79c4.36-1.32 9.79-.68 13.51 1.61.44.27.57.85.3 1.29Zm.13-3.4C15.25 8.32 8.85 8.11 5.15 9.23a1.12 1.12 0 1 1-.65-2.15c4.25-1.29 11.32-1.04 15.77 1.6a1.13 1.13 0 0 1-1.15 1.94Z"/>',
   camera:
     '<path d="M4 6.5h3L9 4h6l2 2.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -26,14 +28,23 @@ const paths = {
   star: '<path d="m12 2 3 6.3 7 1-5 5 1.2 7L12 18l-6.2 3.3 1.2-7-5-5 7-1Z"/>',
 }
 export type Icon = keyof typeof paths
-export const icon = (name: Icon) =>
-  '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  paths[name] +
-  '</svg>'
+const templates = new Map<Icon, SVGSVGElement>()
+export function icon(name: Icon) {
+  let svg = templates.get(name)
+  if (!svg) {
+    const markup =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      paths[name] +
+      '</svg>'
+    svg = new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement as unknown as SVGSVGElement
+    templates.set(name, svg)
+  }
+  return document.importNode(svg, true)
+}
 export function icons() {
   document
     .querySelectorAll<HTMLElement>('i[data-icon]')
-    .forEach((i) => (i.outerHTML = icon(i.dataset.icon as Icon)))
+    .forEach((i) => i.replaceWith(icon(i.dataset.icon as Icon)))
   document
     .querySelectorAll('button[title]')
     .forEach((b) => b.setAttribute('aria-label', b.getAttribute('title')!))

@@ -12,9 +12,10 @@ export interface Track {
   file?: File
   number?: number
   seconds?: number
-  source: 'demo' | 'local' | 'audius'
+  source: 'demo' | 'local' | 'audius' | 'spotify'
 }
 export interface Controls {
+  readonly spotifyActive: boolean
   volume: number
   warmth: number
   rpm: 33 | 45

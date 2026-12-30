@@ -2,6 +2,7 @@ import { openDB, type DBSchema } from 'idb'
 import type { Track, Vinyl, Controls } from '../types'
 
 interface Shelf extends DBSchema {
+  spotify: { key: string; value: string }
   folders: { key: string; value: FileSystemDirectoryHandle }
   records: { key: string; value: Track }
   settings: { key: string; value: Preferences }
@@ -22,8 +23,10 @@ export const defaults: Preferences = {
   rpm: 33,
   pitch: 0,
 }
-const db = openDB<Shelf>('thirtythree', 1, {
-  upgrade(db) {
+const db = openDB<Shelf>('thirtythree', 2, {
+  upgrade(db, oldVersion) {
+    db.createObjectStore('spotify')
+    if (oldVersion >= 1) return
     db.createObjectStore('folders')
     db.createObjectStore('records')
     db.createObjectStore('settings')
@@ -34,6 +37,14 @@ export const shelf = {
     const store = await db
     const preferences = (await store.get('settings', 'preferences')) ?? defaults
     return { preferences, online: await store.getAll('records'), folders: await store.getAll('folders') }
+  },
+  async spotifyID() {
+    return (await db).get('spotify', 'clientId')
+  },
+  async setSpotifyID(value: string) {
+    const store = await db
+    if (value) await store.put('spotify', value, 'clientId')
+    else await store.delete('spotify', 'clientId')
   },
   async folder(handle: FileSystemDirectoryHandle) {
     await (await db).put('folders', handle, handle.name)

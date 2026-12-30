@@ -11,7 +11,6 @@ export function canvasMap(image: HTMLCanvasElement, gltf = false) {
   const map = new T.CanvasTexture(image)
   map.colorSpace = T.SRGBColorSpace
   map.flipY = !gltf
-  map.anisotropy = 4
   return map
 }
 
@@ -206,28 +205,24 @@ export function desk(root: T.Group, scene: T.Scene) {
   contact(-0.461, -0.065, 0.37, 0.254)
   contact(-0.07, -0.296, 0.25, 0.1)
   // A fabric-covered bookshelf monitor and a braided lead frame the right of the deck.
-  const cloth = canvas(512)
-  cloth.fillStyle = '#150f0a'
-  cloth.fillRect(0, 0, 512, 512)
-  for (let i = 0; i < 512; i += 8)
-    for (let j = 0; j < 512; j += 8) {
-      cloth.fillStyle = (i + j) % 16 ? '#725c45' : '#463323'
-      cloth.fillRect(i, j, 4, 7)
-      cloth.fillStyle = '#997958'
-      cloth.fillRect(i, j + 1, 3, 2)
-    }
-  const weave = canvasMap(cloth.canvas)
-  weave.wrapS = weave.wrapT = T.RepeatWrapping
-  weave.repeat.set(2, 3)
   const speaker = new T.Group()
   speaker.position.set(0.412, 0.16, -0.229)
   speaker.rotation.y = -0.21
-  const cabinet = new T.Mesh(new T.BoxGeometry(0.205, 0.32, 0.205), mat)
-  const grille = new T.Mesh(
-    new T.BoxGeometry(0.192, 0.308, 0.01),
-    new T.MeshStandardMaterial({ map: weave, roughness: 0.9 }),
-  )
-  grille.position.z = 0.105
+  const trim = new T.MeshStandardMaterial({
+    map: walnut,
+    color: walnut ? 0xe5c5a4 : 0x85472a,
+    roughness: 0.39,
+  })
+  const cabinet = new T.Mesh(new T.BoxGeometry(0.205, 0.32, 0.205), trim)
+  const grille = new T.Mesh(new T.BoxGeometry(0.189, 0.304, 0.005), wovenFabric())
+  grille.position.z = 0.104
+  for (const sign of [-1, 1]) {
+    const side = new T.Mesh(new T.BoxGeometry(0.007, 0.32, 0.009), trim)
+    const rail = new T.Mesh(new T.BoxGeometry(0.191, 0.007, 0.009), trim)
+    side.position.set(sign * 0.099, 0, 0.107)
+    rail.position.set(0, sign * 0.1565, 0.107)
+    speaker.add(side, rail)
+  }
   cabinet.castShadow = grille.castShadow = true
   speaker.add(cabinet, grille)
   scene.add(speaker)
@@ -248,4 +243,59 @@ export function desk(root: T.Group, scene: T.Scene) {
   )
   cable.castShadow = true
   scene.add(cable)
+}
+
+// A single tile drives thread colour, relief and roughness. Alternate over/under every crossing.
+function wovenFabric() {
+  const fabric = canvas(256),
+    relief = canvas(256)
+  const rgb = fabric.createImageData(256, 256),
+    data = relief.createImageData(256, 256)
+  for (let y = 0; y < 256; y++)
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4
+      const warp = Math.sin(((x + 0.5) * Math.PI) / 8) ** 4
+      const weft = Math.sin(((y + 0.5) * Math.PI) / 8) ** 4
+      const above = ((x >> 3) + (y >> 3)) % 2
+      const h = above ? Math.max(warp, 0.68 * weft) : Math.max(weft, 0.68 * warp)
+      const fleck = 5 * Math.sin(x * 37 + y * 93)
+      rgb.data[i] = 31 + h * 105 + fleck
+      rgb.data[i + 1] = 24 + h * 83 + fleck
+      rgb.data[i + 2] = 18 + h * 60 + fleck
+      data.data[i] = h * 255
+      data.data[i + 1] = 255 - h * 60
+      rgb.data[i + 3] = data.data[i + 3] = 255
+    }
+  fabric.putImageData(rgb, 0, 0)
+  relief.putImageData(data, 0, 0)
+  const map = canvasMap(fabric.canvas),
+    bumpMap = new T.CanvasTexture(relief.canvas)
+  for (const tile of [map, bumpMap]) {
+    tile.wrapS = tile.wrapT = T.RepeatWrapping
+    tile.repeat.set(3, 5)
+  }
+  return new T.MeshStandardMaterial({ map, bumpMap, bumpScale: 0.00024, roughnessMap: bumpMap, roughness: 1 })
+}
+
+export function strobeGlow(lamp: T.Object3D) {
+  const ctx = canvas(64)
+  const halo = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+  halo.addColorStop(0, '#ffbc67')
+  halo.addColorStop(0.2, '#ff580073')
+  halo.addColorStop(1, '#ff430000')
+  ctx.fillStyle = halo
+  ctx.fillRect(0, 0, 64, 64)
+  const sprite = new T.Sprite(
+    new T.SpriteMaterial({
+      map: canvasMap(ctx.canvas),
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      toneMapped: false,
+    }),
+  )
+  sprite.position.y = 0.006
+  sprite.scale.setScalar(0.046)
+  lamp.add(sprite)
+  return sprite
 }

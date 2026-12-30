@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#191511" />
+    <meta
+      name="description"
+      content="Spin your music on a 3D walnut turntable. Play local albums, find tracks on Audius and build a personal record crate."
+    />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>ThirtyThree — Record Player</title>
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="room"
+        aria-label="Interactive turntable. Drag the desk to orbit, or use the player controls below."
+      ></canvas>
+      <div class="shade"></div>
+      <div id="loading" role="status">Setting up the turntable…</div>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r="18" />
+            <circle cx="20" cy="20" r="13" />
+            <circle cx="20" cy="20" r="8" />
+            <circle cx="20" cy="20" r="2" fill="currentColor" /></svg
+          >ThirtyThree
+        </div>
+        <nav aria-label="View and settings">
+          <button class="tool" id="install" aria-label="Install App" hidden>
+            <i data-icon="install"></i>Install App
+          </button>
+          <div id="camera">
+            <button
+              class="tool"
+              id="views"
+              aria-label="Camera presets"
+              aria-expanded="false"
+              aria-controls="presets"
+            >
+              <i data-icon="camera"></i><span id="view-name">Desk view</span><i data-icon="down"></i>
+            </button>
+            <div class="popup" id="presets" hidden>
+              <button data-view="0" aria-pressed="true">Desk view</button>
+              <button data-view="1">Tonearm close-up</button>
+              <button data-view="2">Record crate</button>
+            </div>
+          </div>
+          <button class="tool" id="help" title="Controls and keyboard shortcuts">
+            <i data-icon="keys"></i>
+          </button>
+          <button class="tool" id="fullscreen" title="Full screen"><i data-icon="expand"></i></button>
+        </nav>
+      </header>
+      <div id="tip" hidden></div>
+      <section id="player" aria-label="Now playing">
+        <div class="track">
+          <button id="editing" title="Quick edit"><img id="cover" alt="" /><i data-icon="pencil"></i></button>
+          <button id="details" title="Quick edit"><b id="title"></b><span id="artist"></span></button>
+          <button id="like" title="Like track"><i data-icon="heart"></i></button>
+          <button id="share" title="Share record"><i data-icon="share"></i></button>
+        </div>
+        <div class="transport">
+          <div class="keys">
+            <button id="prev" title="Previous track"><i data-icon="prev"></i></button>
+            <button id="play" title="Play" aria-keyshortcuts="Space"><i data-icon="play"></i></button>
+            <button id="next" title="Next track"><i data-icon="next"></i></button>
+          </div>
+          <div class="progress">
+            <time id="time">0:00</time
+            ><input id="seek" aria-label="Track position" type="range" min="0" max="1000" value="0" /><time
+              id="duration"
+            ></time>
+          </div>
+        </div>
+        <div class="right">
+          <div class="volume">
+            <button id="mute" title="Mute"><i data-icon="volume"></i></button
+            ><input id="volume" aria-label="Volume" type="range" min="0" max="100" value="76" />
+          </div>
+          <button id="open" aria-label="My Crate" aria-controls="drawer" aria-expanded="false">
+            <i data-icon="crate"></i>My Crate<i data-icon="up"></i>
+          </button>
+        </div>
+      </section>
+      <dialog id="drawer" aria-labelledby="drawer-heading">
+        <div class="heading">
+          <h2 id="drawer-heading">My Crate</h2>
+          <button class="close" title="Close crate"><i data-icon="close"></i></button>
+        </div>
+        <div class="tabs">
+          <button aria-pressed="true">Local</button><button>Online</button><button>Favorites</button
+          ><button>Artists</button>
+        </div>
+        <div id="local">
+          <button class="action" id="add"><i data-icon="folder"></i>Add Music Folder</button>
+          <input type="file" id="files" webkitdirectory multiple hidden />
+          <div id="reconnect"></div>
+        </div>
+        <form id="search" hidden>
+          <input
+            id="query"
+            type="search"
+            placeholder="Search Audius tracks and artists"
+            aria-label="Search Audius"
+          /><button title="Search"><i data-icon="search"></i></button>
+        </form>
+        <div id="list"></div>
+      </dialog>
+      <dialog id="edit" aria-labelledby="edit-heading">
+        <div class="heading">
+          <h2 id="edit-heading">Quick Edit</h2>
+          <button class="close" title="Close"><i data-icon="close"></i></button>
+        </div>
+        <form id="metadata">
+          <label>Track title<input id="song" required maxlength="160" /></label>
+          <label>Artist<input id="credit" required maxlength="160" /></label>
+          <fieldset>
+            <legend>Vinyl color</legend>
+            <div id="colors"></div>
+          </fieldset>
+          <button class="action">Save changes</button>
+        </form>
+      </dialog>
+      <dialog id="controls" aria-labelledby="controls-heading">
+        <div class="heading">
+          <h2 id="controls-heading">Player controls</h2>
+          <button class="close" title="Close"><i data-icon="close"></i></button>
+        </div>
+        <div class="row">Play or pause <kbd>Space</kbd></div>
+        <div class="row">Cue or lift the needle <kbd>C</kbd></div>
+        <div class="row">
+          Nudge 5 seconds <span><kbd>←</kbd> <kbd>→</kbd></span>
+        </div>
+        <div class="row">
+          Speed <span><button data-rpm="33">33⅓</button><button data-rpm="45">45 RPM</button></span>
+        </div>
+        <label class="row"
+          >Pitch <input id="pitch" type="range" min="-8" max="8" step=".1" /><output id="pitch-value"></output
+        ></label>
+        <label class="row"
+          >Warmth <input id="warmth" type="range" min="0" max="100" /><output id="warmth-value"></output
+        ></label>
+        <p>
+          Drag the tonearm to seek. Drag or scroll the knobs to adjust volume and warmth. Click the track
+          title to edit it or change the vinyl color.
+        </p>
+      </dialog>
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

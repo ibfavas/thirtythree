@@ -245,8 +245,7 @@ export async function setupScene(
       orbit.update()
       moving = t < 1
     }
-    const pitch = state.spotifyActive ? 0 : state.pitch
-    const rpm = state.spotifyActive ? 33 : state.rpm
+    const { pitch, rpm } = state
     if (
       cachedVolume !== state.volume ||
       cachedWarmth !== state.warmth ||

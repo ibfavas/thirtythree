@@ -83,21 +83,7 @@ function print(t: Track, stamp: boolean) {
   return c.canvas
 }
 
-export function stamp(t: Track, cover: HTMLCanvasElement) {
-  // Keep Spotify cover art square and unobstructed on the stand.
-  if (t.source === 'spotify') {
-    const label = canvas(128)
-    label.fillStyle = '#252421'
-    label.fillRect(0, 0, 128, 128)
-    label.strokeStyle = '#968265'
-    label.lineWidth = 2
-    label.beginPath()
-    label.arc(64, 64, 59, 0, 2 * Math.PI)
-    label.stroke()
-    return label.canvas
-  }
-  return t.cover ? cover : print(t, true)
-}
+export const stamp = (t: Track, cover: HTMLCanvasElement) => (t.cover ? cover : print(t, true))
 const cache = new Map<string, Promise<HTMLCanvasElement>>()
 export function art(t: Track) {
   const key = t.cover || t.record + t.artist
@@ -120,6 +106,6 @@ export function art(t: Track) {
     return print(t, false)
   })()
   if (cache.size >= 24) cache.delete(cache.keys().next().value!)
-  if (t.source !== 'spotify') cache.set(key, job)
+  cache.set(key, job)
   return job
 }

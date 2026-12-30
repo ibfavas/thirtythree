@@ -62,15 +62,6 @@
             <img id="cover" src="/icons/icon.svg" alt="" /><i data-icon="pencil"></i>
           </button>
           <button id="details" title="Quick edit"><b id="title"></b><span id="artist"></span></button>
-          <a
-            id="spotify-track"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open track on Spotify"
-            title="Open track on Spotify"
-            hidden
-            ><i data-icon="spotify"></i
-          ></a>
           <button id="like" title="Like track"><i data-icon="heart"></i></button>
           <button id="share" title="Share record"><i data-icon="share"></i></button>
         </div>
@@ -104,8 +95,7 @@
         </div>
         <div class="tabs">
           <button aria-pressed="true">Local</button><button>Online</button><button>Favorites</button
-          ><button>Artists</button
-          ><button id="spotify-tab" aria-label="Spotify" title="Spotify"><i data-icon="spotify"></i></button>
+          ><button>Artists</button>
         </div>
         <div id="local">
           <button class="action" id="add"><i data-icon="folder"></i>Add Music Folder</button>
@@ -120,43 +110,6 @@
             aria-label="Search Audius"
           /><button title="Search"><i data-icon="search"></i></button>
         </form>
-        <section id="spotify-panel" hidden>
-          <h3><i data-icon="spotify"></i>Spotify</h3>
-          <form id="spotify-form">
-            <p>
-              Register this redirect URI in your
-              <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer"
-                >Spotify app</a
-              >. Playback requires Premium.
-            </p>
-            <code id="redirect"></code>
-            <label
-              >Client ID<input
-                id="client-id"
-                required
-                pattern="[A-Fa-f0-9]{32}"
-                maxlength="32"
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="32-character Client ID"
-            /></label>
-            <div class="spotify-actions">
-              <button class="action">Connect Spotify (BYOK)</button>
-              <label>
-                <input type="checkbox" id="spotify-remember" autocomplete="off" />
-                Keep me signed in on this device
-              </label>
-            </div>
-          </form>
-          <p id="spotify-status" role="status"></p>
-          <div id="spotify-session" hidden>
-            <button id="wipe">Disconnect &amp; Wipe</button>
-            <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener noreferrer"
-              >Manage access on Spotify</a
-            >
-          </div>
-          <div id="spotify-library"></div>
-        </section>
         <div id="list"></div>
       </dialog>
       <dialog id="edit" aria-labelledby="edit-heading">
@@ -193,10 +146,7 @@
         <label class="row"
           >Warmth <input id="warmth" type="range" min="0" max="100" /><output id="warmth-value"></output
         ></label>
-        <p id="spotify-controls" hidden>
-          Spotify controls playback speed. Pitch, warmth and RPM changes are unavailable.
-        </p>
-        <p id="vinyl-controls">
+        <p>
           Drag the tonearm to seek. Drag or scroll the knobs to adjust volume and warmth. Click the track
           title to edit it or change the vinyl color.
         </p>

@@ -1,4 +1,4 @@
-// Serve the Pages build and reuse its header rules on the Spotify loopback origin.
+// Serve the Pages build and its header rules on loopback.
 package main
 
 import (
@@ -50,7 +50,8 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		if r.URL.Path == "/callback" {
+		if path.Ext(name) == "" && strings.Contains(r.Header.Get("Accept"), "text/html") &&
+			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			r.URL.Path = "/"
 		}
 		files.ServeHTTP(w, r)

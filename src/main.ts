@@ -8,14 +8,6 @@ import { art, stamp } from './library/art'
 import { group, demos, shelf, defaults } from './library/store'
 import { wax, type Actions, type Track, type Vinyl } from './types'
 
-function readCallback() {
-  if (location.pathname !== '/callback') return
-  const params = new URLSearchParams(location.search)
-  window.history.replaceState({}, '', '/')
-  return params
-}
-let callback = readCallback()
-
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const input = (id: string) => el<HTMLInputElement>(id)
 const dialog = (id: string) => el<HTMLDialogElement>(id)
@@ -57,39 +49,6 @@ function fmt(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
 const audio = new TurntableAudio(notify, update)
-let spotifyLoading = false
-async function initSpotify(callback?: URLSearchParams) {
-  if (spotifyLoading) return
-  spotifyLoading = true
-  try {
-    const { spotifyDrawer } = await import('./library/spotifyDrawer')
-    audio.spotify = spotifyDrawer(
-      audio.volume,
-      callback,
-      (track, paused) => {
-        if (!track) {
-          if (audio.spotifyActive) load(library[Math.max(0, index)])
-          return
-        }
-        if (paused && !audio.spotifyActive) return
-        const changed = current.source !== 'spotify' || current.id !== track.id
-        audio.syncSpotify(track, paused)
-        if (changed) {
-          current = track
-          if (edit.open) edit.close()
-          void paint()
-        }
-      },
-      (message) => {
-        el('spotify-status').textContent = message
-        if (!drawer.open) notify(message)
-      },
-    )
-  } catch {
-    spotifyLoading = false
-    el('spotify-status').textContent = 'Could not load Spotify. Reopen this tab to try again.'
-  }
-}
 let room: Awaited<ReturnType<typeof setupScene>> | undefined
 function timeline() {
   range('seek', audio.progress * 1000)
@@ -100,18 +59,13 @@ function update() {
   symbol(btn('play'), audio.playing ? 'pause' : 'play', audio.playing ? 'Pause' : 'Play')
   symbol(btn('mute'), audio.volume === 0 ? 'mute' : 'volume', audio.volume === 0 ? 'Unmute' : 'Mute')
   range('volume', audio.volume * 100)
-  const locked = audio.spotifyActive
-  input('pitch').disabled = input('warmth').disabled = locked
-  el('spotify-controls').hidden = !locked
-  el('vinyl-controls').hidden = locked
-  range('warmth', locked ? 0 : audio.warmth * 100)
-  range('pitch', locked ? 0 : audio.pitch)
-  el('pitch-value').textContent = locked ? '—' : audio.pitch.toFixed(1) + '%'
-  el('warmth-value').textContent = locked ? '—' : Math.round(audio.warmth * 100) + '%'
-  document.querySelectorAll<HTMLButtonElement>('[data-rpm]').forEach((b) => {
-    b.disabled = locked
-    buttonState(b, !locked && Number(b.dataset.rpm) === audio.rpm)
-  })
+  range('warmth', audio.warmth * 100)
+  range('pitch', audio.pitch)
+  el('pitch-value').textContent = audio.pitch.toFixed(1) + '%'
+  el('warmth-value').textContent = Math.round(audio.warmth * 100) + '%'
+  document
+    .querySelectorAll<HTMLElement>('[data-rpm]')
+    .forEach((b) => buttonState(b, Number(b.dataset.rpm) === audio.rpm))
   timeline()
   room?.refresh()
 }
@@ -153,13 +107,7 @@ function readout() {
   el('title').textContent = current.title
   el('artist').textContent = current.artist
   buttonState(btn('like'), prefs.likes.includes(key(current)))
-  const linked = current.source === 'spotify'
-  btn('details').disabled = btn('editing').disabled = btn('like').hidden = linked
-  const link = el<HTMLAnchorElement>('spotify-track')
-  link.hidden = !linked
-  if (linked) link.href = audio.spotify!.link('track', current.id)
-  else link.removeAttribute('href')
-  symbol(btn('share'), 'share', current.source === 'audius' || linked ? 'Share record' : 'Share player')
+  symbol(btn('share'), 'share', current.source === 'audius' ? 'Share record' : 'Share player')
   document.title = current.title + ' — ThirtyThree'
 }
 async function paint(selected = -1) {
@@ -203,10 +151,6 @@ function choose(t: Track, slot?: number) {
   void fill()
 }
 function skip(offset: number) {
-  if (audio.spotifyActive) {
-    audio.spotify!.control(offset > 0 ? 'nextTrack' : 'previousTrack')
-    return
-  }
   const i = index < 0 ? 0 : (index + offset + library.length) % library.length
   load(library[i], i, audio.playing)
   void fill()
@@ -218,7 +162,6 @@ const actions: Actions = {
   seek: (progress) => audio.seek(progress),
   select: (i) => choose(slots[i % slots.length], i),
   change(k, v) {
-    if (audio.spotifyActive && k !== 'volume') return
     audio.adjust(k, v)
     Object.assign(prefs, { [k]: audio[k] })
     clearTimeout(saveTimer)
@@ -309,19 +252,13 @@ document.querySelectorAll('dialog').forEach((d) => {
   }
 })
 btn('share').onclick = async () => {
-  const url =
-    current.source === 'spotify'
-      ? audio.spotify!.link('track', current.id)
-      : current.source === 'audius'
-        ? api.link(current)
-        : location.origin + '/'
+  const url = current.source === 'audius' ? api.link(current) : location.origin + '/'
   try {
-    if (navigator.share && (current.source === 'audius' || current.source === 'spotify'))
-      await navigator.share({ title: current.title, url })
+    if (navigator.share && current.source === 'audius') await navigator.share({ title: current.title, url })
     else {
       await navigator.clipboard.writeText(url)
       notify(
-        current.source === 'audius' || current.source === 'spotify'
+        current.source === 'audius'
           ? 'Record link copied'
           : 'Player link copied. Audius records include the track.',
       )
@@ -478,12 +415,6 @@ function render() {
   tabs.forEach((b, i) => buttonState(b, i === tab))
   el('local').hidden = tab !== 0
   el('search').hidden = tab !== 1
-  el('spotify-panel').hidden = tab !== 4
-  list.hidden = tab === 4
-  if (tab === 4) {
-    void initSpotify()
-    return
-  }
   const records = group(library.map(edited))
   if (albumId) {
     const album = records.find((a) => a[0].record === albumId)
@@ -627,17 +558,6 @@ async function openShared() {
 load(current)
 void fill()
 for (const folder of folders) void ingest(local.connect(folder), folder)
-el('spotify-form').querySelector('button')!.disabled = true
-if (callback) {
-  void initSpotify(callback)
-  callback = undefined
-  tab = 4
-  actions.crate()
-} else {
-  void shelf.hasSpotifyRefresh().then((saved) => {
-    if (saved) void initSpotify()
-  }).catch(() => {})
-}
 window.onhashchange = openShared
 void openShared()
 try {

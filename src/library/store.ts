@@ -1,10 +1,7 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Track, Vinyl, Controls } from '../types'
 
-export type SpotifyLogin = { clientId: string; refreshToken?: string }
-
 interface Shelf extends DBSchema {
-  spotify: { key: 'clientId' | 'refreshToken' | 'expiresAt'; value: string }
   folders: { key: string; value: FileSystemDirectoryHandle }
   records: { key: string; value: Track }
   settings: { key: string; value: Preferences }
@@ -25,13 +22,25 @@ export const defaults: Preferences = {
   rpm: 33,
   pitch: 0,
 }
-const db = openDB<Shelf>('thirtythree', 2, {
+const db = openDB<Shelf>('thirtythree', 3, {
   upgrade(db, oldVersion) {
-    db.createObjectStore('spotify')
-    if (oldVersion >= 1) return
-    db.createObjectStore('folders')
-    db.createObjectStore('records')
-    db.createObjectStore('settings')
+    const stores = ['folders', 'records', 'settings'] as const
+    if (oldVersion === 0) {
+      for (const name of stores) db.createObjectStore(name)
+    } else if (oldVersion === 2) {
+      // Version 2 added a separate credentials store. Preserve the three library stores.
+      for (const name of Array.from(db.objectStoreNames)) {
+        if (!stores.includes(name)) db.deleteObjectStore(name)
+      }
+      // An interrupted sign-in can leave a pending transaction in this tab.
+      try {
+        for (const key of Object.keys(sessionStorage)) {
+          if (/^thirtythree\.[^.]+\.login$/.test(key)) sessionStorage.removeItem(key)
+        }
+      } catch {
+        // Disabled tab storage must not roll back the database upgrade.
+      }
+    }
   },
 })
 export const shelf = {
@@ -39,36 +48,6 @@ export const shelf = {
     const store = await db
     const preferences = (await store.get('settings', 'preferences')) ?? defaults
     return { preferences, online: await store.getAll('records'), folders: await store.getAll('folders') }
-  },
-  async hasSpotifyRefresh() {
-    return !!(await (await db).getKey('spotify', 'refreshToken'))
-  },
-  async spotify(): Promise<SpotifyLogin> {
-    const store = (await db).transaction('spotify').store
-    return { clientId: (await store.get('clientId')) ?? '', refreshToken: await store.get('refreshToken') }
-  },
-  async setSpotifyID(value: string) {
-    const tx = (await db).transaction('spotify', 'readwrite')
-    await tx.store.clear()
-    if (value) await tx.store.put(value, 'clientId')
-    await tx.done
-  },
-  async updateSpotifyRefresh(login: SpotifyLogin, token: string, expiresAt: number) {
-    // A late response must not undo a wipe or replace a token rotated by another tab.
-    const tx = (await db).transaction('spotify', 'readwrite')
-    if (
-      (await tx.store.get('clientId')) === login.clientId &&
-      (await tx.store.get('refreshToken')) === login.refreshToken
-    ) {
-      if (token) {
-        await tx.store.put(token, 'refreshToken')
-        await tx.store.put(String(expiresAt), 'expiresAt')
-      } else {
-        await tx.store.delete('refreshToken')
-        await tx.store.delete('expiresAt')
-      }
-    }
-    await tx.done
   },
   async folder(handle: FileSystemDirectoryHandle) {
     await (await db).put('folders', handle, handle.name)

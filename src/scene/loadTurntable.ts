@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 
@@ -14,6 +15,33 @@ export async function loadTurntable() {
     return fallback()
   } finally {
     decoder.dispose()
+  }
+}
+
+// The chassis, stand and pivot base never move or receive clicks independently.
+export function batchChassis(root: T.Group) {
+  const batches = new Map<T.Material, T.Mesh[]>()
+  for (const name of ['Turntable_Plinth', 'Tonearm_Base', 'Active_Sleeve_Stand', 'badge_engraving']) {
+    root.getObjectByName(name)?.traverse((part) => {
+      if (!(part instanceof T.Mesh)) return
+      const batch = batches.get(part.material)
+      if (batch) batch.push(part)
+      else batches.set(part.material, [part])
+    })
+  }
+  root.updateMatrixWorld()
+  const inverse = root.matrixWorld.clone().invert()
+  const local = new T.Matrix4()
+  for (const [material, parts] of batches) {
+    if (parts.length < 2) continue
+    const geometry = mergeGeometries(
+      parts.map((part) => part.geometry.clone().applyMatrix4(local.multiplyMatrices(inverse, part.matrixWorld))),
+    )
+    if (!geometry) continue
+    for (const part of parts) part.removeFromParent()
+    const chassis = new T.Mesh(geometry, material)
+    chassis.name = 'Chassis'
+    root.add(chassis)
   }
 }
 

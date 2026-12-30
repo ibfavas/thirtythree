@@ -13,15 +13,15 @@ interface Song {
   is_streamable?: boolean
   is_stream_gated?: boolean
 }
-const valid = (id: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(id)
+const valid = (id: string) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
 function song(t: Song): Track {
-  if (!valid(t.id) || !t.user || !t.title) throw Error('Invalid Audius response')
+  if (!valid(t.id) || typeof t.user?.name !== 'string' || typeof t.title !== 'string' || !t.title)
+    throw Error('Invalid Audius response')
   const cover = t.artwork?.['480x480'] ?? t.artwork?.['1000x1000']
   return {
     source: 'audius',
     id: t.id,
     artist: t.user.name,
-    artistId: t.user.id,
     album: t.title,
     title: t.title,
     record: 'audius:' + t.id,
@@ -57,16 +57,16 @@ export class AudiusProvider {
     ])
     return {
       tracks: tracks.filter((t) => t.is_streamable !== false && !t.is_stream_gated).map(song),
-      artists: artists.slice(0, 5),
+      artists: artists.filter((a) => valid(a.id) && typeof a.name === 'string').slice(0, 5),
     }
   }
-  async shared() {
-    const params = new URLSearchParams(location.hash.slice(1)),
-      id = params.get('track'),
-      color = params.get('vinyl')
-    if (!id || !valid(id)) return
-    const t = song(await request<Song>('tracks/' + encodeURIComponent(id)))
-    if (color && Object.hasOwn(wax, color)) t.color = color as Vinyl
+  async shared(hash: string) {
+    const match = /^#track=([a-zA-Z0-9_-]{1,64})(?:&vinyl=([a-z]+))?$/.exec(hash)
+    if (!match) return
+    const [, id, color = 'black'] = match
+    if (!Object.hasOwn(wax, color)) return
+    const t = song(await request<Song>('tracks/' + id))
+    t.color = color as Vinyl
     return t
   }
   link(track: Track) {

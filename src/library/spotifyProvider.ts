@@ -50,9 +50,6 @@ function base64url(bytes: Uint8Array) {
     .replace(/=+$/, '')
 }
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)))
-export function spotifyLink(type: 'track' | 'artist', id: string) {
-  return 'https://open.spotify.com/' + type + '/' + encodeURIComponent(id)
-}
 function validID(id: string) {
   return typeof id === 'string' && /^[a-zA-Z0-9]{22}$/.test(id)
 }
@@ -107,7 +104,7 @@ async function sdk() {
   return window.Spotify
 }
 
-export interface SpotifyItem {
+interface SpotifyItem {
   type: 'track' | 'artist'
   id: string
   title: string
@@ -130,6 +127,9 @@ export class SpotifyProvider {
     private playback: (track: Track | null, paused: boolean) => void,
     private status: (message: string) => void,
   ) {}
+  link(type: 'track' | 'artist', id: string) {
+    return 'https://open.spotify.com/' + type + '/' + encodeURIComponent(id)
+  }
   get time() {
     return Math.min(this.length, this.offset + (this.paused ? 0 : (performance.now() - this.since) / 1000))
   }
@@ -188,9 +188,7 @@ export class SpotifyProvider {
     return this.renewing
   }
 
-  private async callback() {
-    const params = new URLSearchParams(location.search)
-    history.replaceState(null, '', '/')
+  private async callback(params: URLSearchParams) {
     const raw = sessionStorage.getItem(transaction)
     sessionStorage.removeItem(transaction)
     const pending = raw && JSON.parse(raw)
@@ -198,14 +196,15 @@ export class SpotifyProvider {
     if (
       !redirectURI ||
       !pending ||
-      !pending.state ||
+      typeof pending.state !== 'string' ||
+      !/^[\w-]{43}$/.test(pending.state) ||
       params.get('state') !== pending.state ||
       params.getAll('state').length !== 1 ||
       !Number.isFinite(pending.created) ||
       Date.now() - pending.created > 600000 ||
       Date.now() < pending.created ||
       !/^[\w-]{43}$/.test(pending.verifier) ||
-      !this.login.clientId ||
+      !/^[a-f0-9]{32}$/i.test(this.login.clientId) ||
       pending.clientId !== this.login.clientId
     ) {
       throw Error('Login expired or not recognized. Start a new Spotify connection.')
@@ -213,17 +212,21 @@ export class SpotifyProvider {
     if (params.has('error') || !code || params.getAll('code').length !== 1)
       throw Error('Spotify authorization canceled.')
     this.remember = pending.remember === true
-    await this.exchange({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: redirectURI,
-      code_verifier: pending.verifier,
-    })
+    try {
+      await this.exchange({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectURI,
+        code_verifier: pending.verifier,
+      })
+    } finally {
+      delete pending.verifier
+    }
   }
 
-  async connect(volume: number, login: SpotifyLogin) {
+  async connect(volume: number, login: SpotifyLogin, callback?: URLSearchParams) {
     this.login = login
-    if (location.pathname === '/callback') await this.callback()
+    if (callback) await this.callback(callback)
     else {
       this.remember = true
       await this.token()
@@ -341,12 +344,16 @@ export class SpotifyProvider {
     this.access = ''
     this.login = { clientId: '' }
     this.expires = 0
+    this.renewing = undefined
     try {
       player?.disconnect()
     } finally {
-      this.playback(null, true)
-      sessionStorage.removeItem(transaction)
-      await shelf.setSpotifyID('')
+      try {
+        sessionStorage.removeItem(transaction)
+        this.playback(null, true)
+      } finally {
+        await shelf.setSpotifyID('')
+      }
     }
   }
 }

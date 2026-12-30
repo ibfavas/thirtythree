@@ -4,11 +4,17 @@ import { TurntableAudio } from './audio/turntableAudio'
 import { setupScene } from './scene/setupScene'
 import { AudiusProvider, type Artist } from './library/AudiusProvider'
 import { LocalLibraryProvider } from './library/LocalLibraryProvider'
-import { SpotifyProvider, spotifyLink } from './library/spotifyProvider'
-import { spotifyDrawer } from './library/spotifyDrawer'
 import { art, stamp } from './library/art'
 import { group, demos, shelf, defaults } from './library/store'
 import { wax, type Actions, type Track, type Vinyl } from './types'
+
+function readCallback() {
+  if (location.pathname !== '/callback') return
+  const params = new URLSearchParams(location.search)
+  window.history.replaceState({}, '', '/')
+  return params
+}
+let callback = readCallback()
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const input = (id: string) => el<HTMLInputElement>(id)
@@ -50,27 +56,40 @@ function range(id: string, v: number) {
 function fmt(t: number) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 }
-const spotify = new SpotifyProvider(
-  (track, paused) => {
-    if (!track) {
-      if (audio.spotifyActive) load(library[Math.max(0, index)])
-      return
-    }
-    if (paused && !audio.spotifyActive) return
-    const changed = current.source !== 'spotify' || current.id !== track.id
-    audio.syncSpotify(track, paused)
-    if (changed) {
-      current = track
-      if (edit.open) edit.close()
-      void paint()
-    }
-  },
-  (message) => {
-    el('spotify-status').textContent = message
-    if (!drawer.open) notify(message)
-  },
-)
-const audio = new TurntableAudio(notify, update, spotify)
+const audio = new TurntableAudio(notify, update)
+let spotifyLoading = false
+async function initSpotify(callback?: URLSearchParams) {
+  if (spotifyLoading) return
+  spotifyLoading = true
+  try {
+    const { spotifyDrawer } = await import('./library/spotifyDrawer')
+    audio.spotify = spotifyDrawer(
+      audio.volume,
+      callback,
+      (track, paused) => {
+        if (!track) {
+          if (audio.spotifyActive) load(library[Math.max(0, index)])
+          return
+        }
+        if (paused && !audio.spotifyActive) return
+        const changed = current.source !== 'spotify' || current.id !== track.id
+        audio.syncSpotify(track, paused)
+        if (changed) {
+          current = track
+          if (edit.open) edit.close()
+          void paint()
+        }
+      },
+      (message) => {
+        el('spotify-status').textContent = message
+        if (!drawer.open) notify(message)
+      },
+    )
+  } catch {
+    spotifyLoading = false
+    el('spotify-status').textContent = 'Could not load Spotify. Reopen this tab to try again.'
+  }
+}
 let room: Awaited<ReturnType<typeof setupScene>> | undefined
 function timeline() {
   range('seek', audio.progress * 1000)
@@ -138,7 +157,7 @@ function readout() {
   btn('details').disabled = btn('editing').disabled = btn('like').hidden = linked
   const link = el<HTMLAnchorElement>('spotify-track')
   link.hidden = !linked
-  if (linked) link.href = spotifyLink('track', current.id)
+  if (linked) link.href = audio.spotify!.link('track', current.id)
   else link.removeAttribute('href')
   symbol(btn('share'), 'share', current.source === 'audius' || linked ? 'Share record' : 'Share player')
   document.title = current.title + ' — ThirtyThree'
@@ -185,7 +204,7 @@ function choose(t: Track, slot?: number) {
 }
 function skip(offset: number) {
   if (audio.spotifyActive) {
-    spotify.control(offset > 0 ? 'nextTrack' : 'previousTrack')
+    audio.spotify!.control(offset > 0 ? 'nextTrack' : 'previousTrack')
     return
   }
   const i = index < 0 ? 0 : (index + offset + library.length) % library.length
@@ -292,7 +311,7 @@ document.querySelectorAll('dialog').forEach((d) => {
 btn('share').onclick = async () => {
   const url =
     current.source === 'spotify'
-      ? spotifyLink('track', current.id)
+      ? audio.spotify!.link('track', current.id)
       : current.source === 'audius'
         ? api.link(current)
         : location.origin + '/'
@@ -461,7 +480,10 @@ function render() {
   el('search').hidden = tab !== 1
   el('spotify-panel').hidden = tab !== 4
   list.hidden = tab === 4
-  if (tab === 4) return
+  if (tab === 4) {
+    void initSpotify()
+    return
+  }
   const records = group(library.map(edited))
   if (albumId) {
     const album = records.find((a) => a[0].record === albumId)
@@ -594,9 +616,9 @@ document.ondrop = (e) => {
 }
 async function openShared() {
   const hash = location.hash
-  if (!location.hash.includes('track=')) return
+  if (!hash) return
   try {
-    const track = await api.shared()
+    const track = await api.shared(hash)
     if (track && location.hash === hash) load(track, -1, false, true)
   } catch {
     notify('Could not load the shared Audius record.')
@@ -605,10 +627,17 @@ async function openShared() {
 load(current)
 void fill()
 for (const folder of folders) void ingest(local.connect(folder), folder)
-spotifyDrawer(spotify, audio.volume, () => {
+el('spotify-form').querySelector('button')!.disabled = true
+if (callback) {
+  void initSpotify(callback)
+  callback = undefined
   tab = 4
   actions.crate()
-})
+} else {
+  void shelf.hasSpotifyRefresh().then((saved) => {
+    if (saved) void initSpotify()
+  }).catch(() => {})
+}
 window.onhashchange = openShared
 void openShared()
 try {

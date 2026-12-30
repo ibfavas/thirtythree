@@ -40,6 +40,9 @@ export const shelf = {
     const preferences = (await store.get('settings', 'preferences')) ?? defaults
     return { preferences, online: await store.getAll('records'), folders: await store.getAll('folders') }
   },
+  async hasSpotifyRefresh() {
+    return !!(await (await db).getKey('spotify', 'refreshToken'))
+  },
   async spotify(): Promise<SpotifyLogin> {
     const store = (await db).transaction('spotify').store
     return { clientId: (await store.get('clientId')) ?? '', refreshToken: await store.get('refreshToken') }

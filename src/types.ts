@@ -6,7 +6,6 @@ export interface Track {
   album: string
   artist: string
   record: string
-  artistId?: string
   color: Vinyl
   cover?: string
   file?: File

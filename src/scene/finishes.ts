@@ -81,7 +81,7 @@ function printDeck() {
   return c.canvas
 }
 
-export function surface(
+function surface(
   parent: T.Object3D,
   image: HTMLCanvasElement,
   w: number,
@@ -192,18 +192,26 @@ export function desk(root: T.Group, scene: T.Scene) {
   desk.receiveShadow = true
   scene.add(desk)
   // Soft contact footprints supplement the much longer directional shadows.
-  function contact(x: number, z: number, w: number, d: number) {
-    const ctx = canvas(512)
-    ctx.filter = 'blur(22px)'
-    ctx.fillStyle = 'rgba(15,5,0,.95)'
-    ctx.fillRect(45, 45, 422, 422)
-    ctx.filter = 'blur(7px)'
-    ctx.fillRect(53, 53, 406, 406)
-    surface(scene, ctx.canvas, w * 1.24, d * 1.24, x, 0.0004, z)
+  const ctx = canvas(512)
+  ctx.filter = 'blur(22px)'
+  ctx.fillStyle = 'rgba(15,5,0,.95)'
+  ctx.fillRect(45, 45, 422, 422)
+  ctx.filter = 'blur(7px)'
+  ctx.fillRect(53, 53, 406, 406)
+  const footprints = new T.InstancedMesh(
+    new T.PlaneGeometry().rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ map: canvasMap(ctx.canvas), transparent: true, depthWrite: false }),
+    4,
+  )
+  const matrix = new T.Matrix4()
+  function contact(i: number, x: number, z: number, w: number, d: number) {
+    footprints.setMatrixAt(i, matrix.makeScale(w * 1.24, 1, d * 1.24).setPosition(x, 0.0004, z))
   }
-  contact(0, 0.004, 0.51, 0.4)
-  contact(-0.461, -0.065, 0.37, 0.254)
-  contact(-0.07, -0.296, 0.25, 0.1)
+  contact(0, 0, 0.004, 0.51, 0.4)
+  contact(1, -0.461, -0.065, 0.37, 0.254)
+  contact(2, -0.07, -0.296, 0.25, 0.1)
+  contact(3, 0.412, -0.229, 0.22, 0.22)
+  scene.add(footprints)
   // A fabric-covered bookshelf monitor and a braided lead frame the right of the deck.
   const speaker = new T.Group()
   speaker.position.set(0.412, 0.16, -0.229)
@@ -213,20 +221,17 @@ export function desk(root: T.Group, scene: T.Scene) {
     color: walnut ? 0xe5c5a4 : 0x85472a,
     roughness: 0.39,
   })
-  const cabinet = new T.Mesh(new T.BoxGeometry(0.205, 0.32, 0.205), trim)
+  const cabinet = new T.InstancedMesh(new T.BoxGeometry(), trim, 5)
+  cabinet.setMatrixAt(0, matrix.makeScale(0.205, 0.32, 0.205))
+  for (const sign of [-1, 1]) {
+    cabinet.setMatrixAt(2 + sign, matrix.makeScale(0.007, 0.32, 0.009).setPosition(sign * 0.099, 0, 0.107))
+    cabinet.setMatrixAt(3 + sign, matrix.makeScale(0.191, 0.007, 0.009).setPosition(0, sign * 0.1565, 0.107))
+  }
+  cabinet.castShadow = true
   const grille = new T.Mesh(new T.BoxGeometry(0.189, 0.304, 0.005), wovenFabric())
   grille.position.z = 0.104
-  for (const sign of [-1, 1]) {
-    const side = new T.Mesh(new T.BoxGeometry(0.007, 0.32, 0.009), trim)
-    const rail = new T.Mesh(new T.BoxGeometry(0.191, 0.007, 0.009), trim)
-    side.position.set(sign * 0.099, 0, 0.107)
-    rail.position.set(0, sign * 0.1565, 0.107)
-    speaker.add(side, rail)
-  }
-  cabinet.castShadow = grille.castShadow = true
   speaker.add(cabinet, grille)
   scene.add(speaker)
-  contact(0.412, -0.229, 0.22, 0.22)
   const path = new T.CatmullRomCurve3([
     new T.Vector3(0.16, 0.04, -0.19),
     new T.Vector3(0.28, 0.009, -0.14),
@@ -241,7 +246,6 @@ export function desk(root: T.Group, scene: T.Scene) {
     new T.TubeGeometry(path, 96, 0.0048, 12),
     new T.MeshStandardMaterial({ color: 0x171313 }),
   )
-  cable.castShadow = true
   scene.add(cable)
 }
 

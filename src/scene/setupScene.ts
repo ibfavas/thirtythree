@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { loadTurntable } from './loadTurntable'
+import { batchChassis, loadTurntable } from './loadTurntable'
 import { canvasMap, desk, finishDeck, strobeGlow, vinylFinish } from './finishes'
 import { interact } from './interactions'
 import { clamp, wax, type Vinyl, type Controls, type Actions } from '../types'
@@ -31,7 +31,8 @@ export async function setupScene(
   const model = loadTurntable()
   const environment = new RoomEnvironment(),
     pmrem = new T.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(environment, 0.035).texture
+  const lighting = pmrem.fromScene(environment, 0.035)
+  scene.environment = lighting.texture
   scene.environmentIntensity = 0.27
   pmrem.dispose()
   environment.dispose()
@@ -41,8 +42,8 @@ export async function setupScene(
   light.castShadow = true
   const span = 0.69
   Object.assign(light.shadow.camera, {
-    near: 0.08,
-    far: 2.6,
+    near: 0.25,
+    far: 1.95,
     left: -span,
     right: span,
     top: span,
@@ -66,12 +67,14 @@ export async function setupScene(
   }
   const root = await model
   const gltf = !!root.getObjectByName('badge_engraving')
+  if (gltf) batchChassis(root)
   const get = (s: string) => root.getObjectByName(s)!
   function material(node: string, name: string) {
     let found: T.MeshStandardMaterial | undefined
     get(node).traverse((o) => {
       if (o instanceof T.Mesh && o.material.name === name) {
-        found = o.material = o.material.clone()
+        found ??= o.material.clone()
+        o.material = found
       }
     })
     if (!found) throw Error('Missing ' + node + ' / ' + name)
@@ -79,7 +82,16 @@ export async function setupScene(
   }
   root.traverse((o) => {
     if (o instanceof T.Mesh) {
-      o.castShadow = o.receiveShadow = true
+      o.receiveShadow = true
+      // Only silhouettes need a depth pass. Printed faces and small fittings receive shadows.
+      const name = o.material.name
+      o.castShadow = gltf
+        ? name === 'oiled_walnut' ||
+          name === 'pressed_vinyl' ||
+          (name === 'turned_aluminium' && (o.name === 'Chassis' || o.parent?.name === 'Platter')) ||
+          (o.parent?.name === 'Tonearm_Pivot' && ['enamel', 'polished_steel', 'graphite'].includes(name)) ||
+          (name === 'jacket' && o.parent?.name === 'NowPlaying_Sleeve')
+        : !['artwork', 'paper_label'].includes(name) && !o.parent?.name.startsWith('Crate_Sleeve_')
       if (o.material.name === 'satin_aluminium') o.material.roughness = 0.49
       if (o.material.name === 'polished_steel') o.material.roughness = 0.105
       if (o.material.name === 'paper_label') o.material.roughness = 0.93
@@ -90,10 +102,9 @@ export async function setupScene(
   finishDeck(root)
   const glow = mobile ? strobeGlow(get('Strobe_Lamp')) : undefined
   scene.traverse((object) => {
-    if (!(object instanceof T.Mesh)) return
-    const { map, normalMap, bumpMap } = object.material
-    for (const texture of [map, normalMap, bumpMap]) {
-      if (texture) texture.anisotropy = anisotropy
+    if (!(object instanceof T.Mesh || object instanceof T.Sprite)) return
+    for (const texture of Object.values(object.material)) {
+      if (texture instanceof T.Texture) texture.anisotropy = anisotropy
     }
   })
   const disc = get('Vinyl_Disc'),
@@ -117,18 +128,28 @@ export async function setupScene(
     m.color.set(0x351402)
   }
   const record = material('Vinyl_Disc', 'pressed_vinyl')
+  record.forceSinglePass = true
   vinylFinish(record)
   const center = material('Vinyl_Label', 'paper_label'),
     sleeve = material('NowPlaying_Sleeve', 'artwork')
   const crate = Array.from({ length: 6 }, (_, i) => get('Crate_Sleeve_' + i))
   const covers = crate.map((o) => material(o.name, 'artwork'))
+  // The front and back jackets enclose the stack. Only a raised middle jacket adds a shadow.
+  const jackets = crate.map(
+    (o) => o.children.find((child) => child instanceof T.Mesh && child.material.name !== 'artwork')!,
+  )
+  function restJacket(index: number) {
+    jackets[index].castShadow = index === 0 || index === jackets.length - 1
+  }
+  jackets.forEach((_, i) => restJacket(i))
+  renderer.shadowMap.needsUpdate = true
   function replace(m: T.MeshStandardMaterial, image: HTMLCanvasElement) {
     if (m.map?.image === image) return
-    m.map?.dispose()
+    if (m.map) m.map.dispose()
+    else m.needsUpdate = true
     m.color.set(0xffffff)
     m.map = canvasMap(image, gltf)
     m.map.anisotropy = anisotropy
-    m.needsUpdate = true
     dirty = true
   }
 
@@ -173,13 +194,17 @@ export async function setupScene(
     }
     dirty = true
   }
+  let dprCap = 2,
+    sampleStart = 0,
+    samples = 0
   function resize() {
+    sampleStart = 0
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     camera.aspect = w / h
     camera.fov = camera.aspect < 1 ? 39 : 33
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap))
     renderer.setSize(w, h, false)
     post?.setPixelRatio(renderer.getPixelRatio())
     post?.setSize(w, h)
@@ -245,7 +270,7 @@ export async function setupScene(
       led.emissiveIntensity = state.powered ? 12 : 0
       if (glow) glow.visible = state.powered
       red.intensity = state.powered ? 0.009 : 0
-      dirty = renderer.shadowMap.needsUpdate = true
+      dirty = true
     }
     if (travel >= 0) {
       const t = clamp((now - travel) / 1200),
@@ -258,7 +283,10 @@ export async function setupScene(
       label.position.y = disc.position.y + 0.00126 * Math.cos(disc.rotation.x)
       label.position.z = disc.position.z + 0.00126 * Math.sin(disc.rotation.x)
       crate[slot].position.y = 0.181 + lift * 0.085
-      if (t === 1) travel = -1
+      if (t === 1) {
+        restJacket(slot)
+        travel = -1
+      }
       dirty = renderer.shadowMap.needsUpdate = true
     }
     const contact = (state.down || gesture.scrubbing) && travel < 0
@@ -281,20 +309,59 @@ export async function setupScene(
       }
       angle = (angle - dt * state.rate * 3.490659) % (2 * Math.PI)
       platter.rotation.y = disc.rotation.y = label.rotation.y = angle
+      if (mobile && renderer.getPixelRatio() > 1.5) {
+        // Count consecutive rendered frames only, excluding idle and hidden time.
+        if (!sampleStart) {
+          sampleStart = now
+          samples = 0
+        } else if (++samples === 30) {
+          if (now - sampleStart > 30 * 24) {
+            dprCap = 1.5
+            renderer.setPixelRatio(dprCap)
+          }
+          sampleStart = now
+          samples = 0
+        }
+      }
       if (post) post.render(dt)
       else renderer.render(scene, camera)
       dirty = false
-    }
+    } else sampleStart = 0
   }
-  document.addEventListener('visibilitychange', () => {
+  function visibility() {
     cancelAnimationFrame(frame)
+    sampleStart = 0
     if (!document.hidden) {
       previous = performance.now()
       dirty = true
       frame = requestAnimationFrame(animate)
     }
+  }
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return
+    cancelAnimationFrame(frame)
+    document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('resize', resize)
+    orbit.dispose()
+    const resources = new Set<T.BufferGeometry | T.Material | T.Texture>()
+    scene.traverse((object) => {
+      if (!(object instanceof T.Mesh || object instanceof T.Sprite)) return
+      if (object instanceof T.InstancedMesh) object.dispose()
+      resources.add(object.geometry)
+      resources.add(object.material)
+      for (const value of Object.values(object.material)) {
+        if (value instanceof T.Texture) resources.add(value)
+      }
+    })
+    for (const resource of resources) resource.dispose()
+    light.shadow.dispose()
+    lighting.dispose()
+    post?.passes.forEach((pass) => pass.dispose())
+    post?.dispose()
+    renderer.dispose()
   })
-  frame = requestAnimationFrame(animate)
+  visibility()
   return {
     view,
     show(art: HTMLCanvasElement, stamp: HTMLCanvasElement, color: Vinyl, index = -1) {
@@ -305,7 +372,9 @@ export async function setupScene(
       record.opacity = color === 'amber' ? 0.86 : 1
       if (index >= 0 && !reduced) {
         crate[slot].position.y = 0.181
-        slot = index % 6
+        restJacket(slot)
+        slot = index % crate.length
+        jackets[slot].castShadow = true
         travel = performance.now()
         angle = 0
       }

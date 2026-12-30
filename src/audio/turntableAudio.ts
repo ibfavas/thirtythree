@@ -11,6 +11,7 @@ export class TurntableAudio implements Controls {
   playing = false
   rate = 0
   down = false
+  spotify?: SpotifyProvider
   private media = new Audio()
   private ctx?: AudioContext
   private master?: GainNode
@@ -29,7 +30,6 @@ export class TurntableAudio implements Controls {
   constructor(
     private notify: (message: string) => void,
     private updated: () => void,
-    private spotify: SpotifyProvider,
   ) {}
   get spotifyActive() {
     return this.track?.source === 'spotify'
@@ -39,7 +39,7 @@ export class TurntableAudio implements Controls {
     return this.media.duration || this.track?.seconds || 0
   }
   get time() {
-    if (this.spotifyActive) return this.spotify.time
+    if (this.spotifyActive) return this.spotify!.time
     return this.media.currentTime || this.seekTo
   }
   get progress() {
@@ -102,15 +102,23 @@ export class TurntableAudio implements Controls {
     g.gain.setValueAtTime(0.23, t)
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21)
     osc.connect(g).connect(this.master!)
+    osc.onended = () => {
+      osc.disconnect()
+      g.disconnect()
+    }
     osc.start()
     osc.stop(t + 0.22)
   }
-  private setSource(direct: boolean) {
+  private releaseMedia() {
     this.input?.disconnect()
     this.input = undefined
+    this.media.onended = this.media.onerror = this.media.onloadedmetadata = null
     this.media.pause()
     this.media.removeAttribute('src')
     this.media.load()
+  }
+  private setSource(direct: boolean) {
+    this.releaseMedia()
     const el = (this.media = new Audio())
     this.direct = direct
     if (!direct) el.crossOrigin = 'anonymous'
@@ -145,16 +153,11 @@ export class TurntableAudio implements Controls {
     if (!this.spotifyActive) {
       clearInterval(this.ramp)
       clearTimeout(this.drop)
-      this.input?.disconnect()
-      this.input = undefined
-      this.media.onended = this.media.onerror = this.media.onloadedmetadata = null
-      this.media.pause()
-      this.media.removeAttribute('src')
-      this.media.load()
+      this.releaseMedia()
       if (this.url.startsWith('blob:')) URL.revokeObjectURL(this.url)
       this.url = ''
       if (this.ctx) this.dust!.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01)
-      this.spotify.control('setVolume', this.volume)
+      this.spotify!.control('setVolume', this.volume)
       this.runout = false
     }
     this.track = track
@@ -164,7 +167,7 @@ export class TurntableAudio implements Controls {
     this.update()
   }
   load(track: Track) {
-    if (this.spotifyActive && this.playing) this.spotify.control('pause')
+    if (this.spotifyActive && this.playing) this.spotify!.control('pause')
     clearInterval(this.ramp)
     clearTimeout(this.drop)
     this.playing = this.down = this.runout = false
@@ -237,7 +240,7 @@ export class TurntableAudio implements Controls {
   }
   play() {
     if (this.spotifyActive) {
-      this.spotify.control('resume')
+      this.spotify!.control('resume')
       return
     }
     if (this.playing || !this.url) return
@@ -249,7 +252,7 @@ export class TurntableAudio implements Controls {
   }
   stop(lift = false) {
     if (this.spotifyActive) {
-      this.spotify.control('pause')
+      this.spotify!.control('pause')
       this.update()
       return
     }
@@ -268,7 +271,7 @@ export class TurntableAudio implements Controls {
   seek(f: number) {
     const t = clamp(f) * this.duration
     if (this.spotifyActive) {
-      this.spotify.control('seek', t)
+      this.spotify!.control('seek', t)
       return
     }
     this.seekTo = t
@@ -283,7 +286,7 @@ export class TurntableAudio implements Controls {
     if (this.spotifyActive) {
       if (key === 'volume') {
         this.volume = clamp(v)
-        this.spotify.control('setVolume', this.volume)
+        this.spotify!.control('setVolume', this.volume)
         this.updated()
       }
       return

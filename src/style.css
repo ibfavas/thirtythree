@@ -377,7 +377,6 @@ dialog {
   color: inherit;
   background: #1d1a17;
 }
-dialog[open],
 .popup {
   animation: rise 0.19s ease-out;
 }
@@ -911,23 +910,35 @@ input:disabled {
 }
 @media (prefers-reduced-motion: no-preference) {
   dialog {
-    transition:
-      opacity 0.16s ease-out,
-      transform 0.16s ease-out,
-      display 0.16s allow-discrete,
-      overlay 0.16s allow-discrete;
+    transition: opacity 0.16s ease-out, transform 0.16s ease-out;
   }
+  dialog::backdrop {
+    transition: opacity 0.16s ease-out;
+  }
+  /* Defer top-layer removal until the fade ends. Only opacity and transform interpolate. */
   dialog:not([open]) {
     opacity: 0;
     transform: translateY(8px);
-  }
-  dialog::backdrop {
     transition:
       opacity 0.16s ease-out,
-      display 0.16s allow-discrete,
-      overlay 0.16s allow-discrete;
+      transform 0.16s ease-out,
+      display 0s 0.16s allow-discrete,
+      overlay 0s 0.16s allow-discrete;
   }
   dialog:not([open])::backdrop {
     opacity: 0;
+    transition:
+      opacity 0.16s ease-out,
+      display 0s 0.16s allow-discrete,
+      overlay 0s 0.16s allow-discrete;
+  }
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
   }
 }

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -31,7 +32,7 @@ func main() {
 	if rules["/*"].Get("Content-Security-Policy") == "" {
 		log.Fatal("missing security headers in dist/_headers")
 	}
-	files := http.FileServer(http.Dir("dist"))
+	files := http.FileServerFS(os.DirFS("dist"))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for pattern, fields := range rules {
 			if match, _ := path.Match(pattern, r.URL.Path); pattern == "/*" || match {
@@ -44,9 +45,13 @@ func main() {
 			http.Error(w, "Use http://"+address, http.StatusForbidden)
 			return
 		}
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name != "" && (!fs.ValidPath(name) || name == "." || strings.Contains(name, "\\")) {
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path == "/callback" {
 			r.URL.Path = "/"
-			w.Header().Set("Cache-Control", "no-store")
 		}
 		files.ServeHTTP(w, r)
 	})

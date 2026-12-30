@@ -1,10 +1,31 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   base: '/',
-  build: { chunkSizeWarningLimit: 850 },
+  build: { chunkSizeWarningLimit: 850, assetsInlineLimit: 0 },
   plugins: [
+    // The stock loader creates a blob worker at runtime. Ship the same worker as a
+    // same-origin file with Three's JS decoder so strict CSP needs no eval or blob workers.
+    {
+      name: 'static-draco-worker',
+      apply: 'build',
+      buildStart() {
+        const read = (path: string) =>
+          readFileSync(new URL(import.meta.resolve('three/addons/' + path)), 'utf8')
+        const loader = read('loaders/DRACOLoader.js')
+        const worker = loader.match(/function DRACOWorker\(\) \{[\s\S]*?\n\}/)?.[0]
+        if (!worker || !loader.includes('this.decoderPending'))
+          this.error('Check the installed Three.js Draco worker format')
+        const decoder = read('libs/draco/gltf/draco_decoder.js')
+        this.emitFile({
+          type: 'asset',
+          fileName: 'draco-worker.js',
+          source: decoder + '\n;(' + worker + ')();',
+        })
+      },
+    },
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {

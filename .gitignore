@@ -25,3 +25,6 @@ __pycache__/
 /.planning/
 /*PLAN*.md
 /*PROMPT*.md
+
+/thirtythree-server
+/local-server/thirtythree-server

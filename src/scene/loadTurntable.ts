@@ -4,6 +4,9 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 
 export async function loadTurntable() {
   const decoder = new DRACOLoader().setWorkerLimit(2)
+  // Reuse DRACOLoader's pool and task protocol with the worker emitted by Vite.
+  if (import.meta.env.PROD)
+    Object.assign(decoder, { workerSourceURL: '/draco-worker.js', decoderPending: Promise.resolve() })
   try {
     const file = await new GLTFLoader().setDRACOLoader(decoder).loadAsync('/models/thirtythree.glb')
     return file.scene

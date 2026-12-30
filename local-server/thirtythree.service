@@ -1,0 +1,14 @@
+[Unit]
+Description=ThirtyThree loopback music player
+
+[Service]
+Type=simple
+WorkingDirectory=/absolute/path/to/thirtythree
+ExecStart=/absolute/path/to/thirtythree/thirtythree-server
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

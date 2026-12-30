@@ -148,23 +148,14 @@ export async function setupScene(
     moving = false,
     changeTime = 0,
     dirty = true
-  let fromZoom = 1,
-    toZoom = 1
   function view(index: number, animate = true) {
     preset = index
     from.copy(camera.position)
     lookFrom.copy(orbit.target)
-    fromZoom = camera.zoom
-    toZoom = 1
+    const fit = Math.max(1, (camera.aspect < 1 ? 0.89 : 1.13) / camera.aspect)
     if (index === 0) {
-      // Fit the raised jackets and the front feet between the header and the transport.
-      target.set(-0.137, 0.135, -0.032)
-      to.set(-0.04, 0.728, 0.795)
-      const widthFit = camera.aspect / 1.63
-      const heightFit = Math.min(1, (canvas.clientHeight - 145) / (canvas.clientHeight * 0.81))
-      toZoom =
-        (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) / Math.tan(T.MathUtils.degToRad(21.5))) *
-        Math.min(widthFit, Math.max(0.65, heightFit))
+      target.set(camera.aspect < 1.25 ? 0 : -0.034, 0.046, camera.aspect < 1 ? 0.06 : 0.041)
+      to.set(camera.aspect < 1 ? 0.059 : 0.103, 0.705, 0.658).multiplyScalar(fit)
     } else if (index === 1) {
       target.set(0.093, 0.099, 0.006)
       to.set(0.142, 0.211, 0.251).multiplyScalar(Math.max(1, 1 / camera.aspect))
@@ -176,8 +167,6 @@ export async function setupScene(
     changeTime = performance.now()
     moving = animate && !reduced
     if (!moving) {
-      camera.zoom = toZoom
-      camera.updateProjectionMatrix()
       camera.position.copy(to)
       orbit.target.copy(target)
       orbit.update()
@@ -226,8 +215,6 @@ export async function setupScene(
     previous = now
     if (moving) {
       const t = clamp((now - changeTime) / 780)
-      camera.zoom = T.MathUtils.lerp(fromZoom, toZoom, ease(t))
-      camera.updateProjectionMatrix()
       camera.position.lerpVectors(from, to, ease(t))
       orbit.target.lerpVectors(lookFrom, target, ease(t))
       orbit.update()

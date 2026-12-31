@@ -13,6 +13,10 @@ export function localTags(name: string, tags?: IAudioMetadata) {
     duration: tags?.format.duration,
     year: meta?.year,
     trackNo: meta?.trackNumber,
+    discNo: meta?.discNumber,
+    sampleRate: tags?.format.sampleRate,
+    bitsPerSample: tags?.format.bitsPerSample,
+    lossless: tags?.format.lossless,
   }
 }
 export type LocalTags = ReturnType<typeof localTags>

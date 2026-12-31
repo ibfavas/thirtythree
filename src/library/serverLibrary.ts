@@ -7,6 +7,7 @@ export interface ServerFile {
   id: string
   relPath: string
   name: string
+  ext: string
   size: number
   mtimeMs: number
 }
@@ -57,22 +58,25 @@ async function save(meta: LocalMeta, art?: CoverArt) {
   await Promise.all([tx.done, putCover(), tx.objectStore('localTrackMetaCache').put(meta)])
 }
 
-async function cacheMetadata(file: ServerFile, { tags, hash, picture }: ParsedFile) {
+async function cacheMetadata(file: ServerFile, parsed: ParsedFile) {
+  const { tags, hash } = parsed
   const meta: LocalMeta = {
     ...tags, id: file.id, fingerprint: fingerprint(file), coverHash: null, updatedAt: Date.now(),
   }
-  if (!hash || !picture) {
+  if (!hash || !parsed.picture) {
     await save(meta).catch(() => undefined)
     return
   }
   let job = pending.get(hash)
   if (!job) {
+    const picture = parsed.picture
     const result = db.then((store) => store.get('coverArtCache', hash))
       .catch(() => undefined)
       .then((cached) => cached ?? resize(hash, picture))
     job = { result, users: 0 }
     pending.set(hash, job)
   }
+  parsed.picture = undefined
   job.users++
   try {
     const art = await job.result.catch(() => undefined)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -169,47 +170,58 @@ func (l *musicLibrary) rescan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]int64{"count": int64(len(index.Tracks)), "timestamp": index.scannedAt.UnixMilli()})
 }
 
-func (l *musicLibrary) track(w http.ResponseWriter, r *http.Request) {
+// A nil file means a response was already written. The caller owns an open file.
+func (l *musicLibrary) openIndexed(w http.ResponseWriter, r *http.Request) (*trackRecord, *os.File, fs.FileInfo) {
 	id := r.PathValue("id")
 	if !validID.MatchString(id) {
 		http.Error(w, "Invalid track ID", http.StatusBadRequest)
-		return
+		return nil, nil, nil
 	}
 	index := l.index.Load()
 	i, ok := index.byID[id]
 	if !ok {
 		http.NotFound(w, r)
-		return
+		return nil, nil, nil
 	}
 	entry := &index.Tracks[i]
 	info, err := os.Lstat(entry.path)
 	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
-		return
+		return nil, nil, nil
 	}
 	resolved, err := filepath.EvalSymlinks(entry.path)
 	if err != nil || resolved != entry.path {
 		http.NotFound(w, r)
-		return
+		return nil, nil, nil
 	}
 	rel, err := filepath.Rel(l.root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		http.NotFound(w, r)
-		return
+		return nil, nil, nil
 	}
 	f, err := openTrack(resolved)
 	if err != nil {
 		http.NotFound(w, r)
+		return nil, nil, nil
+	}
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		f.Close()
+		http.NotFound(w, r)
+		return nil, nil, nil
+	}
+	return entry, f, opened
+}
+
+func (l *musicLibrary) track(w http.ResponseWriter, r *http.Request) {
+	entry, f, info := l.openIndexed(w, r)
+	if f == nil {
 		return
 	}
 	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		http.NotFound(w, r)
-		return
-	}
 	w.Header().Set("Content-Type", audioTypes[entry.Ext])
+	w.Header().Set("ETag", fmt.Sprintf("\"%s-%d-%d\"", entry.ID, info.Size(), info.ModTime().UnixMilli()))
 	// Keep media out of the browser's HTTP cache as well as Cache Storage.
 	w.Header().Set("Cache-Control", "private, no-cache, no-store")
-	http.ServeContent(w, r, entry.Name, opened.ModTime(), f)
+	http.ServeContent(w, r, entry.Name, info.ModTime(), f)
 }

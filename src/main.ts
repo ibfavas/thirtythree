@@ -157,7 +157,8 @@ const actions: Actions = {
   play: () => (audio.playing ? audio.stop() : audio.play()),
   cue: () => (audio.down ? audio.stop(true) : audio.play()),
   power: () => audio.power(),
-  seek: (progress) => audio.seek(progress),
+  scrub: (progress) => audio.scrub(progress),
+  endScrub: (progress) => audio.endScrub(progress),
   select: (i) => choose(slots[i % slots.length], i),
   change(k, v) {
     audio.adjust(k, v)

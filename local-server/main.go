@@ -86,6 +86,7 @@ func player(dist fs.FS, library *musicLibrary) http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/files", library.files)
 	api.HandleFunc("GET /api/track/{id}", library.track)
+	api.HandleFunc("GET /api/meta/{id}", library.meta)
 	api.HandleFunc("POST /api/rescan", library.rescan)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -114,9 +115,11 @@ func player(dist fs.FS, library *musicLibrary) http.Handler {
 				http.Error(w, "Bad request", http.StatusBadRequest)
 				return
 			}
-			if id, track := strings.CutPrefix(r.URL.Path, "/api/track/"); track && strings.Contains(id, "/") {
-				http.Error(w, "Invalid track ID", http.StatusBadRequest)
-				return
+			for _, prefix := range [...]string{"/api/track/", "/api/meta/"} {
+				if id, ok := strings.CutPrefix(r.URL.Path, prefix); ok && strings.Contains(id, "/") {
+					http.Error(w, "Invalid track ID", http.StatusBadRequest)
+					return
+				}
 			}
 			api.ServeHTTP(w, r)
 			return

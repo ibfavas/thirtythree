@@ -37,12 +37,22 @@ export function interact(
     startY = 0,
     startValue = 0,
     drag = false,
-    active = -1
+    active = -1,
+    lastScrub = 0
   const slider = (id: string) => sliders[id as keyof typeof sliders]
-  function pick(e: MouseEvent) {
+  function pointRay(e: MouseEvent) {
     const b = canvas.getBoundingClientRect()
     pointer.set(((e.clientX - b.left) * 2) / b.width - 1, 1 - ((e.clientY - b.top) * 2) / b.height)
     ray.setFromCamera(pointer, camera)
+  }
+  function scrubPosition(e: PointerEvent) {
+    pointRay(e)
+    if (!ray.ray.intersectPlane(plane, point)) return
+    const radius = Math.hypot(point.x + 0.058, point.z + 0.012)
+    return clamp((0.146 - radius) / 0.086)
+  }
+  function pick(e: MouseEvent) {
+    pointRay(e)
     hits.length = 0
     let o: T.Object3D | null = ray.intersectObject(root, true, hits)[0]?.object
     while (o && o.parent !== root) o = o.parent
@@ -79,7 +89,7 @@ export function interact(
       tip.hidden = true
       return
     }
-    const id = pick(e)
+    const id = selected || pick(e)
     canvas.style.cursor = selected ? 'grabbing' : id ? (slider(id) ? 'ns-resize' : 'pointer') : 'grab'
     if (selected) {
       drag ||= Math.hypot(startX - e.clientX, startY - e.clientY) > 3
@@ -87,10 +97,13 @@ export function interact(
       if (prop) {
         const delta = startY - e.clientY
         actions.change(prop, prop === 'pitch' ? startValue - delta * 0.08 : startValue + delta / 150)
-      } else if (selected === 'Tonearm_Pivot' && drag && ray.ray.intersectPlane(plane, point)) {
-        gesture.scrubbing = true
-        const radius = Math.hypot(point.x + 0.058, point.z + 0.012)
-        actions.seek(clamp((0.146 - radius) / 0.086))
+      } else if (selected === 'Tonearm_Pivot' && drag) {
+        const progress = scrubPosition(e)
+        if (progress !== undefined) {
+          gesture.scrubbing = true
+          lastScrub = progress
+          actions.scrub(progress)
+        }
       }
     }
     if (e.pointerType === 'mouse' || selected) tooltip(e, selected || id)
@@ -98,12 +111,15 @@ export function interact(
   function end(e: PointerEvent) {
     if (active !== e.pointerId) return
     const id = selected
+    const wasScrubbing = gesture.scrubbing
     gesture.scrubbing = false
     selected = ''
     active = -1
     tip.hidden = true
     canvas.style.cursor = 'grab'
-    if (e.type !== 'pointerup') return
+    const released = e.type === 'pointerup'
+    if (wasScrubbing) actions.endScrub(released ? scrubPosition(e) ?? lastScrub : undefined)
+    if (!released) return
     if (id === 'Tonearm_Pivot') {
       if (!drag || !state.down) actions.cue()
     } else if (!drag) {

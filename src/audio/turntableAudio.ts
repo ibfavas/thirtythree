@@ -22,6 +22,8 @@ export class TurntableAudio implements Controls {
   private ramp?: number
   private drop?: number
   private seekTo = 0
+  private scrubPosition?: number
+  private lastScrubSeek = -Infinity
   private track?: Track
   private demos = new Map<string, Blob>()
   private curve = new Float32Array(1024)
@@ -33,10 +35,11 @@ export class TurntableAudio implements Controls {
     return this.media.duration || this.track?.seconds || 0
   }
   get time() {
+    if (this.scrubPosition !== undefined) return this.scrubPosition * this.duration
     return this.media.currentTime || this.seekTo
   }
   get progress() {
-    return this.duration ? clamp(this.time / this.duration) : 0
+    return this.scrubPosition ?? (this.duration ? clamp(this.time / this.duration) : 0)
   }
   private get target() {
     return (this.rpm === 45 ? 1.35 : 1) * (1 + this.pitch / 100)
@@ -103,6 +106,8 @@ export class TurntableAudio implements Controls {
     osc.stop(t + 0.22)
   }
   private releaseMedia() {
+    this.scrubPosition = undefined
+    this.lastScrubSeek = -Infinity
     this.input?.disconnect()
     this.input = undefined
     this.media.onended = this.media.onerror = this.media.onloadedmetadata = null
@@ -244,6 +249,19 @@ export class TurntableAudio implements Controls {
       this.play()
     }
     this.updated()
+  }
+  scrub(progress: number) {
+    this.scrubPosition = progress
+    const now = performance.now()
+    if (this.media.seeking || !this.media.readyState || now - this.lastScrubSeek < 110) return
+    this.lastScrubSeek = now
+    this.seek(progress)
+  }
+  endScrub(progress?: number) {
+    this.scrubPosition = undefined
+    this.lastScrubSeek = -Infinity
+    // The release position takes precedence over any seek still in flight.
+    if (progress !== undefined) this.seek(progress)
   }
   adjust(key: 'volume' | 'warmth' | 'rpm' | 'pitch', v: number) {
     if (key === 'rpm') this.rpm = v === 45 ? 45 : 33

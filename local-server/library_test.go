@@ -125,6 +125,12 @@ func TestAPIRejections(t *testing.T) {
 		{"uppercase", "GET", "/api/track/" + strings.Repeat("A", 64), nil, 400},
 		{"non-hex", "GET", "/api/track/" + strings.Repeat("z", 64), nil, 400},
 		{"unknown", "GET", "/api/track/" + strings.Repeat("a", 64), nil, 404},
+		{"meta malformed ID", "GET", "/api/meta/abc", nil, 400},
+		{"meta multiple segments", "GET", "/api/meta/folder/file", nil, 400},
+		{"meta encoded traversal", "GET", "/api/meta/%2e%2e%2foutside.flac", nil, 400},
+		{"meta host", "GET", "/api/meta/" + strings.Repeat("a", 64), map[string]string{"Host": "evil.com:3333"}, 403},
+		{"meta fetch cross-site", "GET", "/api/meta/" + strings.Repeat("a", 64), map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"meta origin", "GET", "/api/meta/" + strings.Repeat("a", 64), map[string]string{"Origin": "https://evil.example"}, 403},
 		{"host", "GET", "/api/files", map[string]string{"Host": "evil.com:3333"}, 403},
 		{"host port", "GET", "/api/files", map[string]string{"Host": "localhost:8888"}, 403},
 		{"fetch cross-site", "GET", "/api/files", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
@@ -148,15 +154,15 @@ func TestAPIRejections(t *testing.T) {
 func TestFileAndDirectorySymlinkSwaps(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
-	for _, name := range []string{"track.mp3", "album/track.mp3"} {
+	for _, name := range []string{"track.flac", "album/track.flac"} {
 		fixture(t, filepath.Join(root, name), []byte("inside"))
 	}
-	fixture(t, filepath.Join(outside, "track.mp3"), []byte("outside"))
+	fixture(t, filepath.Join(outside, "track.flac"), []byte("outside"))
 	h := testPlayer(t, root)
-	for _, name := range []string{"track.mp3", "album"} {
+	for _, name := range []string{"track.flac", "album"} {
 		path := filepath.Join(root, name)
 		target := outside
-		if name == "track.mp3" {
+		if name == "track.flac" {
 			target = filepath.Join(outside, name)
 		}
 		if err := os.Rename(path, path+".old"); err != nil {
@@ -166,11 +172,13 @@ func TestFileAndDirectorySymlinkSwaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, rel := range []string{"track.mp3", "album/track.mp3"} {
+	for _, rel := range []string{"track.flac", "album/track.flac"} {
 		id := fmt.Sprintf("%x", sha256.Sum256([]byte(rel)))
-		w := request(t, h, "GET", "/api/track/"+id, nil)
-		if w.Code != 404 || strings.Contains(w.Body.String(), outside) {
-			t.Fatalf("replaced %s: %d %s", rel, w.Code, w.Body.String())
+		for _, route := range []string{"/api/track/", "/api/meta/"} {
+			w := request(t, h, "GET", route+id, nil)
+			if w.Code != 404 || strings.Contains(w.Body.String(), outside) {
+				t.Fatalf("replaced %s at %s: %d %s", rel, route, w.Code, w.Body.String())
+			}
 		}
 	}
 }

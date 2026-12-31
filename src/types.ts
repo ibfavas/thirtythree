@@ -30,7 +30,8 @@ export interface Actions {
   cue(): void
   power(): void
   change(key: 'volume' | 'warmth' | 'pitch' | 'rpm', value: number): void
-  seek(progress: number): void
+  scrub(progress: number): void
+  endScrub(progress?: number): void
   select(index: number): void
   crate(): void
 }

@@ -9,6 +9,7 @@ export interface Track {
   color: Vinyl
   cover?: string
   file?: File
+  serverId?: string
   number?: number
   seconds?: number
   source: 'demo' | 'local' | 'audius'

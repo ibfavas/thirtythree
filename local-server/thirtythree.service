@@ -4,11 +4,12 @@ Description=ThirtyThree loopback music player
 [Service]
 Type=simple
 WorkingDirectory=@REPO_ROOT@
+Environment="THIRTYTHREE_MUSIC_DIR=@MUSIC_DIR@"
 ExecStart="@REPO_ROOT@/local-server/thirtythree-server"
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
-PrivateTmp=yes
+UMask=0077
 
 [Install]
 WantedBy=default.target

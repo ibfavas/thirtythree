@@ -1,3 +1,4 @@
+import { localTrack, localTags, music } from './localTrack'
 import { shelf } from './store'
 import type { Track } from '../types'
 
@@ -7,13 +8,12 @@ type Directory = FileSystemDirectoryHandle & {
   requestPermission(): Promise<PermissionState>
 }
 type Entry = { file: File; path: string }
-const music = /\.(mp3|m4a|mp4|ogg|oga|aac|wav|flac|opus|webm)$/i
-
-async function* files(dir: Directory, path = dir.name): AsyncGenerator<Entry> {
+async function* files(dir: Directory, skip?: ReadonlySet<string>, path = dir.name): AsyncGenerator<Entry> {
   for await (const handle of dir.values()) {
-    if (handle.kind === 'directory') yield* files(handle as Directory, path + '/' + handle.name)
-    else if (music.test(handle.name)) {
-      yield { file: await (handle as FileSystemFileHandle).getFile(), path: path + '/' + handle.name }
+    const child = path + '/' + handle.name
+    if (handle.kind === 'directory') yield* files(handle as Directory, skip, child)
+    else if (music.test(handle.name) && !skip?.has('local:' + child)) {
+      yield { file: await (handle as FileSystemFileHandle).getFile(), path: child }
     }
   }
 }
@@ -48,10 +48,10 @@ export class LocalLibraryProvider {
     await shelf.folder(handle).catch(() => undefined)
     return this.parse(files(handle))
   }
-  async connect(handle: FileSystemDirectoryHandle, prompt = false) {
+  async connect(handle: FileSystemDirectoryHandle, prompt = false, skip?: ReadonlySet<string>) {
     const dir = handle as Directory
     if ((await (prompt ? dir.requestPermission() : dir.queryPermission())) !== 'granted') return
-    return this.parse(files(dir))
+    return this.parse(files(dir, skip))
   }
   input(list: FileList) {
     return this.parse(Array.from(list, (file) => ({ file, path: file.webkitRelativePath || file.name })))
@@ -66,36 +66,23 @@ export class LocalLibraryProvider {
     )
   }
   private async parse(source: Iterable<Entry> | AsyncIterable<Entry>) {
-    const { parseBlob } = await import('music-metadata')
+    let parser: typeof import('music-metadata') | undefined
     const tracks: Track[] = []
     for await (const { file, path } of source) {
       if (!music.test(file.name)) continue
-      const tags = await parseBlob(file, { skipCovers: false }).catch(() => undefined)
-      const meta = tags?.common
-      const album = meta?.album || path.split('/').at(-2) || 'Loose tracks'
-      const artist = meta?.artist || meta?.albumArtist || 'Unknown artist'
-      const record =
-        'folder:' +
-        (meta?.album ? (meta.albumArtist || '') + '/' + album : path.slice(0, path.lastIndexOf('/') + 1))
-      const pic = meta?.picture?.[0]
+      parser ??= await import('music-metadata')
+      const tags = await parser.parseBlob(file, { skipCovers: false }).catch(() => undefined)
+      const track = localTrack(path, localTags(file.name, tags))
+      const record = track.record
+      const pic = tags?.common.picture?.[0]
       if (pic && !this.artwork.has(record)) {
         this.artwork.set(
           record,
           URL.createObjectURL(new Blob([new Uint8Array(pic.data)], { type: pic.format })),
         )
       }
-      tracks.push({
-        source: 'local',
-        file,
-        album,
-        artist,
-        record,
-        number: meta?.trackNumber,
-        color: 'black',
-        title: meta?.title || file.name.replace(music, ''),
-        id: 'local:' + path,
-        seconds: tags?.format.duration,
-      })
+      track.file = file
+      tracks.push(track)
     }
     for (const track of tracks) track.cover = this.artwork.get(track.record)
     return tracks

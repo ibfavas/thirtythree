@@ -3,6 +3,7 @@ import { icons, icon, type Icon } from './icons'
 import { TurntableAudio } from './audio/turntableAudio'
 import { setupScene } from './scene/setupScene'
 import { AudiusProvider, type Artist } from './library/AudiusProvider'
+import { serverLibrary } from './library/serverLibrary'
 import { LocalLibraryProvider } from './library/LocalLibraryProvider'
 import { art, stamp } from './library/art'
 import { group, demos, shelf, defaults } from './library/store'
@@ -481,29 +482,36 @@ el('search').onsubmit = (e) => {
   void browse(input('query').value.trim())
 }
 
-async function ingest(job: Promise<Track[] | undefined>, handle?: FileSystemDirectoryHandle) {
+function mergeTracks(tracks: Track[]) {
+  const ids = new Map(library.map((track, i) => [key(track), i]))
+  for (const t of tracks) {
+    const id = key(t)
+    const position = ids.get(id)
+    if (position === undefined) {
+      ids.set(id, library.length)
+      library.push(t)
+    } else library[position] = t
+  }
+}
+
+async function ingest(job: Promise<Track[] | undefined>, handle?: FileSystemDirectoryHandle, skip?: ReadonlySet<string>) {
   try {
     const tracks = await job
     if (!tracks && handle) {
       const b = element('button', 'Reconnect Folder · ' + handle.name)
       b.onclick = () => {
         b.remove()
-        void ingest(local.connect(handle, true), handle)
+        void ingest(local.connect(handle, true, skip), handle, skip)
       }
       el('reconnect').append(b)
       return
     }
     if (!tracks) return
     if (!tracks.length) {
-      notify('No supported audio files found.')
+      if (!skip) notify('No supported audio files found.')
       return
     }
-    const ids = new Map(library.map((track, i) => [key(track), i]))
-    for (const t of tracks) {
-      const position = ids.get(key(t))
-      if (position === undefined) library.push(t)
-      else library[position] = t
-    }
+    mergeTracks(tracks)
     if (!handle) {
       tab = 0
       albumId = ''
@@ -526,9 +534,30 @@ document.ondrop = (e) => {
   e.preventDefault()
   if (e.dataTransfer) void ingest(local.drop(e.dataTransfer))
 }
+async function restoreLocal() {
+  const feed = await serverLibrary().catch(() => undefined)
+  const skip = feed && folders.length ? new Set(feed.tracks.map((track) => track.id)) : undefined
+  for (const folder of folders) void ingest(local.connect(folder, false, skip), folder, skip)
+  if (!feed) return
+  mergeTracks(feed.tracks)
+  let refresh: number | undefined
+  function flush() {
+    refresh = undefined
+    void fill()
+    if (drawer.open) render()
+  }
+  flush()
+  await feed.sync((track) => {
+    if (library[index] === track) {
+      current = edited(track)
+      void paint()
+    }
+    refresh ??= window.setTimeout(flush, 500)
+  })
+}
 load(current)
 void fill()
-for (const folder of folders) void ingest(local.connect(folder), folder)
+void restoreLocal()
 try {
   room = await setupScene(el('room'), audio, actions, el('tip'))
   void fill()

@@ -1,7 +1,23 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Track, Vinyl, Controls } from '../types'
+import type { LocalTags } from './localTrack'
 
+export interface LocalMeta extends LocalTags {
+  id: string
+  fingerprint: string
+  coverHash: string | null
+  updatedAt: number
+}
+export interface CoverArt {
+  coverHash: string
+  blob: Blob
+  mimeType: 'image/webp'
+  width: number
+  height: number
+}
 interface Shelf extends DBSchema {
+  localTrackMetaCache: { key: string; value: LocalMeta }
+  coverArtCache: { key: string; value: CoverArt }
   folders: { key: string; value: FileSystemDirectoryHandle }
   records: { key: string; value: Track }
   settings: { key: string; value: Preferences }
@@ -22,7 +38,7 @@ export const defaults: Preferences = {
   rpm: 33,
   pitch: 0,
 }
-const db = openDB<Shelf>('thirtythree', 3, {
+export const db = openDB<Shelf>('thirtythree', 4, {
   upgrade(db, oldVersion) {
     const stores = ['folders', 'records', 'settings'] as const
     if (oldVersion === 0) {
@@ -30,7 +46,7 @@ const db = openDB<Shelf>('thirtythree', 3, {
     } else if (oldVersion === 2) {
       // Version 2 added a separate credentials store. Preserve the three library stores.
       for (const name of Array.from(db.objectStoreNames)) {
-        if (!stores.includes(name)) db.deleteObjectStore(name)
+        if (!stores.some((store) => store === name)) db.deleteObjectStore(name)
       }
       // An interrupted sign-in can leave a pending transaction in this tab.
       try {
@@ -41,6 +57,8 @@ const db = openDB<Shelf>('thirtythree', 3, {
         // Disabled tab storage must not roll back the database upgrade.
       }
     }
+    db.createObjectStore('localTrackMetaCache', { keyPath: 'id' })
+    db.createObjectStore('coverArtCache', { keyPath: 'coverHash' })
   },
 })
 export const shelf = {

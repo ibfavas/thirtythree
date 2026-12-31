@@ -50,6 +50,17 @@ export default defineConfig({
         ],
       },
       workbox: {
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            // Leave native media requests to the browser so seeks can cancel and
+            // replace range streams without a service-worker response.
+            urlPattern: ({ sameOrigin, url, request }) =>
+              sameOrigin && /^\/api\//.test(url.pathname) &&
+              request.destination !== 'audio' && request.destination !== 'video',
+            handler: 'NetworkOnly',
+          },
+        ],
         globPatterns: ['**/*.{html,js,wasm,css,woff2,glb,svg,png}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         cleanupOutdatedCaches: true,

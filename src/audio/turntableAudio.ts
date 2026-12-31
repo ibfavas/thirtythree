@@ -153,7 +153,9 @@ export class TurntableAudio implements Controls {
     this.url =
       track.source === 'audius'
         ? 'https://api.audius.co/v1/tracks/' + encodeURIComponent(track.id) + '/stream?app_name=ThirtyThree'
-        : URL.createObjectURL(track.file ?? this.demos.get(track.id)!)
+        : track.serverId
+          ? '/api/track/' + track.serverId
+          : URL.createObjectURL(track.file ?? this.demos.get(track.id)!)
     this.setSource(false)
     this.mix()
     this.update()
